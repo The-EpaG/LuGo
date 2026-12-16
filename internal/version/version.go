@@ -102,8 +102,14 @@ func ResolveTag(tags []string, requested string) (string, bool) {
 }
 
 // ManifestVersionMatches reports whether a manifest version corresponds to the
-// given tag (ignoring an optional leading "v").
+// given tag (ignoring an optional leading "v"). The moving "stable" tag accepts
+// any stable semver manifest version.
 func ManifestVersionMatches(tag, manifestVersion string) bool {
+	if strings.TrimSpace(tag) == "stable" {
+		_, pre, ok := ParseTag(strings.TrimSpace(manifestVersion))
+		return ok && !pre
+	}
+
 	tagVersion, _, ok := ParseTag(tag)
 	if !ok {
 		return false

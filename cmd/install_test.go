@@ -15,9 +15,9 @@ func TestSelectInstallTag(t *testing.T) {
 		want    string
 		wantErr string
 	}{
-		{name: "default stable", request: "", pre: false, want: "v1.1.0"},
+		{name: "default prefers stable tag", request: "", pre: false, want: "stable"},
 		{name: "default pre", request: "", pre: true, want: "v1.2.0-rc.1"},
-		{name: "stable alias ignores prerelease", request: "stable", pre: true, want: "v1.1.0"},
+		{name: "stable alias prefers stable tag", request: "stable", pre: true, want: "stable"},
 		{name: "version without v", request: "1.0.0", want: "v1.0.0"},
 		{name: "version with v", request: "v1.0.0", want: "v1.0.0"},
 		{name: "prerelease exact", request: "1.2.0-rc.1", want: "v1.2.0-rc.1"},
@@ -42,7 +42,15 @@ func TestSelectInstallTag(t *testing.T) {
 		})
 	}
 
-	if _, err := selectInstallTag([]string{"v1.0.0-rc.1", "stable"}, "stable", false); err == nil {
+	if _, err := selectInstallTag([]string{"v1.0.0-rc.1"}, "stable", false); err == nil {
 		t.Fatal("expected error when only prereleases exist")
+	}
+
+	// Without a stable tag, the default falls back to the latest stable semver tag.
+	for _, req := range []string{"", "stable"} {
+		got, err := selectInstallTag([]string{"v1.0.0", "v1.1.0", "v1.2.0-rc.1"}, req, false)
+		if err != nil || got != "v1.1.0" {
+			t.Fatalf("request %q without stable tag: got %q err=%v, want v1.1.0", req, got, err)
+		}
 	}
 }
