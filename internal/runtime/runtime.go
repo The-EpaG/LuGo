@@ -66,8 +66,9 @@ type Options struct {
 	RequestApproval func(command string, args []string) (allow bool, always bool, err error)
 }
 
-// Run loads <pluginPath>/main.lua and calls Create(args).
-// The numeric return value of Create is used as exit code.
+// Run loads <pluginPath>/main.lua and dispatches the subcommand in args[0]
+// through the global Commands table. The numeric return value of the handler
+// is used as exit code.
 func Run(pluginPath string, args []string, opts Options) (int, error) {
 	if opts.Out == nil {
 		opts.Out = os.Stdout
@@ -95,31 +96,11 @@ func Run(pluginPath string, args []string, opts Options) (int, error) {
 	}
 
 	commandsVal := L.GetGlobal("Commands")
-	if commandsVal.Type() == lua.LTTable {
-		return callCommand(L, commandsVal.(*lua.LTable), args, info)
-	}
-
-	// Legacy fallback for plugins written before the Commands table existed.
-	createFn := L.GetGlobal("Create")
-	if createFn == lua.LNil {
+	if commandsVal.Type() != lua.LTTable {
 		return 0, fmt.Errorf("plugin %s does not define Commands", pluginPath)
 	}
-	if createFn.Type() != lua.LTFunction {
-		return 0, fmt.Errorf("plugin %s: Create is not a function", pluginPath)
-	}
 
-	argTable := L.NewTable()
-	for i, arg := range args {
-		argTable.RawSetInt(i+1, lua.LString(arg))
-	}
-
-	if err := L.CallByParam(lua.P{Fn: createFn, NRet: 1, Protect: true}, argTable); err != nil {
-		return 0, fmt.Errorf("plugin error: %w", err)
-	}
-
-	ret := L.Get(-1)
-	L.Pop(1)
-	return returnCode(ret)
+	return callCommand(L, commandsVal.(*lua.LTable), args, info)
 }
 
 func callCommand(L *lua.LState, commands *lua.LTable, args []string, info *ManifestInfo) (int, error) {

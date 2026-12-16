@@ -19,16 +19,18 @@ func writePlugin(t *testing.T, mainLua string) string {
 
 func TestRunArgsLogsAndExitCode(t *testing.T) {
 	dir := writePlugin(t, `
-function Create(args)
-	LugoLog(LogLevels.INFO, "hello " .. args[1])
-	LugoLog(LogLevels.DEBUG, "debug " .. args[2])
-	LugoLog(LogLevels.ERROR, "oops")
-	return 3
-end
+Commands = {
+	main = function(args)
+		LugoLog(LogLevels.INFO, "hello " .. args[1])
+		LugoLog(LogLevels.DEBUG, "debug " .. args[2])
+		LugoLog(LogLevels.ERROR, "oops")
+		return 3
+	end,
+}
 `)
 
 	var out, errOut bytes.Buffer
-	code, err := Run(dir, []string{"world", "detail"}, Options{Debug: true, Out: &out, Err: &errOut})
+	code, err := Run(dir, []string{"main", "world", "detail"}, Options{Debug: true, Out: &out, Err: &errOut})
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
@@ -48,15 +50,17 @@ end
 
 func TestRunHidesDebugByDefault(t *testing.T) {
 	dir := writePlugin(t, `
-function Create(args)
-	LugoLog(LogLevels.INFO, "visible")
-	LugoLog(LogLevels.DEBUG, "hidden")
-	return 0
-end
+Commands = {
+	main = function(args)
+		LugoLog(LogLevels.INFO, "visible")
+		LugoLog(LogLevels.DEBUG, "hidden")
+		return 0
+	end,
+}
 `)
 
 	var out, errOut bytes.Buffer
-	if _, err := Run(dir, nil, Options{Out: &out, Err: &errOut}); err != nil {
+	if _, err := Run(dir, []string{"main"}, Options{Out: &out, Err: &errOut}); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	if !strings.Contains(out.String(), "visible") {
@@ -68,9 +72,9 @@ end
 }
 
 func TestRunNilReturnIsZero(t *testing.T) {
-	dir := writePlugin(t, `function Create(args) end`)
+	dir := writePlugin(t, `Commands = { main = function(args) end }`)
 
-	code, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	code, err := Run(dir, []string{"main"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
@@ -86,16 +90,16 @@ func TestRunErrors(t *testing.T) {
 		want    string
 	}{
 		{"missing Commands", `local x = 1`, "does not define Commands"},
-		{"Create not function", `Create = 5`, "is not a function"},
-		{"non numeric return", `function Create(args) return "ok" end`, "must return a number or nil"},
-		{"lua runtime error", `function Create(args) error("boom") end`, "boom"},
-		{"syntax error", `function Create(args)`, "failed to load"},
+		{"Commands not table", `Commands = 5`, "does not define Commands"},
+		{"non numeric return", `Commands = { main = function(args) return "ok" end }`, "must return a number or nil"},
+		{"lua runtime error", `Commands = { main = function(args) error("boom") end }`, "boom"},
+		{"syntax error", `Commands = {`, "failed to load"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := writePlugin(t, tt.mainLua)
-			_, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+			_, err := Run(dir, []string{"main"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("expected error containing %q, got %v", tt.want, err)
 			}
@@ -104,7 +108,7 @@ func TestRunErrors(t *testing.T) {
 }
 
 func TestRunMissingMainFile(t *testing.T) {
-	_, err := Run(t.TempDir(), nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	_, err := Run(t.TempDir(), []string{"main"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "failed to load") {
 		t.Fatalf("expected load error, got %v", err)
 	}
@@ -112,30 +116,34 @@ func TestRunMissingMainFile(t *testing.T) {
 
 func TestSafeLibsRestricted(t *testing.T) {
 	dir := writePlugin(t, `
-function Create(args)
-	assert(os.execute == nil, "os.execute should be removed")
-	assert(io.popen == nil, "io.popen should be removed")
-	assert(debug == nil, "debug library should not be loaded")
-	return 0
-end
+Commands = {
+	main = function(args)
+		assert(os.execute == nil, "os.execute should be removed")
+		assert(io.popen == nil, "io.popen should be removed")
+		assert(debug == nil, "debug library should not be loaded")
+		return 0
+	end,
+}
 `)
 
-	if _, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}); err != nil {
+	if _, err := Run(dir, []string{"main"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 }
 
 func TestLugoExecPreApproved(t *testing.T) {
 	dir := writePlugin(t, `
-function Create(args)
-	local code, out, errout = LugoExec("echo", {"hello", "exec"})
-	LugoLog(LogLevels.INFO, "code=" .. code .. " out=" .. out)
-	return 0
-end
+Commands = {
+	main = function(args)
+		local code, out, errout = LugoExec("echo", {"hello", "exec"})
+		LugoLog(LogLevels.INFO, "code=" .. code .. " out=" .. out)
+		return 0
+	end,
+}
 `)
 
 	var out, errOut bytes.Buffer
-	if _, err := Run(dir, nil, Options{Out: &out, Err: &errOut, ApprovedCommands: []string{"echo"}}); err != nil {
+	if _, err := Run(dir, []string{"main"}, Options{Out: &out, Err: &errOut, ApprovedCommands: []string{"echo"}}); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	if !strings.Contains(out.String(), "[INFO] code=0 out=hello exec") {
@@ -145,15 +153,17 @@ end
 
 func TestLugoExecExitCode(t *testing.T) {
 	dir := writePlugin(t, `
-function Create(args)
-	local code = LugoExec("sh", {"-c", "exit 7"})
-	LugoLog(LogLevels.INFO, "code=" .. code)
-	return 0
-end
+Commands = {
+	main = function(args)
+		local code = LugoExec("sh", {"-c", "exit 7"})
+		LugoLog(LogLevels.INFO, "code=" .. code)
+		return 0
+	end,
+}
 `)
 
 	var out bytes.Buffer
-	if _, err := Run(dir, nil, Options{Out: &out, Err: &bytes.Buffer{}, ApprovedCommands: []string{"sh"}}); err != nil {
+	if _, err := Run(dir, []string{"main"}, Options{Out: &out, Err: &bytes.Buffer{}, ApprovedCommands: []string{"sh"}}); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	if !strings.Contains(out.String(), "[INFO] code=7") {
@@ -162,9 +172,9 @@ end
 }
 
 func TestLugoExecRequiresApproval(t *testing.T) {
-	dir := writePlugin(t, `function Create(args) LugoExec("echo", {}) return 0 end`)
+	dir := writePlugin(t, `Commands = { main = function(args) LugoExec("echo", {}) return 0 end }`)
 
-	_, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	_, err := Run(dir, []string{"main"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "not approved") {
 		t.Fatalf("expected not approved error, got %v", err)
 	}
@@ -172,16 +182,18 @@ func TestLugoExecRequiresApproval(t *testing.T) {
 
 func TestLugoExecApprovalCallback(t *testing.T) {
 	dir := writePlugin(t, `
-function Create(args)
-	local code, out = LugoExec("echo", {"once"})
-	LugoLog(LogLevels.INFO, "code=" .. code .. " out=" .. out)
-	return 0
-end
+Commands = {
+	main = function(args)
+		local code, out = LugoExec("echo", {"once"})
+		LugoLog(LogLevels.INFO, "code=" .. code .. " out=" .. out)
+		return 0
+	end,
+}
 `)
 
 	var calls []string
 	var out bytes.Buffer
-	_, err := Run(dir, nil, Options{
+	_, err := Run(dir, []string{"main"}, Options{
 		Out: &out,
 		Err: &bytes.Buffer{},
 		RequestApproval: func(cmd string, args []string) (bool, bool, error) {
@@ -200,7 +212,7 @@ end
 	}
 
 	calls = nil
-	_, err = Run(dir, nil, Options{
+	_, err = Run(dir, []string{"main"}, Options{
 		Out: &bytes.Buffer{},
 		Err: &bytes.Buffer{},
 		RequestApproval: func(cmd string, args []string) (bool, bool, error) {
@@ -218,11 +230,13 @@ end
 
 func TestLugoExecAlwaysCachesInRun(t *testing.T) {
 	dir := writePlugin(t, `
-function Create(args)
-	LugoExec("echo", {"a"})
-	LugoExec("echo", {"b"})
-	return 0
-end
+Commands = {
+	main = function(args)
+		LugoExec("echo", {"a"})
+		LugoExec("echo", {"b"})
+		return 0
+	end,
+}
 `)
 
 	count := 0
@@ -230,7 +244,7 @@ end
 		count++
 		return true, true, nil
 	}
-	if _, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, RequestApproval: alwaysFn}); err != nil {
+	if _, err := Run(dir, []string{"main"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, RequestApproval: alwaysFn}); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	if count != 1 {
@@ -242,7 +256,7 @@ end
 		count++
 		return true, false, nil
 	}
-	if _, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, RequestApproval: onceFn}); err != nil {
+	if _, err := Run(dir, []string{"main"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, RequestApproval: onceFn}); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	if count != 2 {
@@ -251,9 +265,9 @@ end
 }
 
 func TestLugoExecInvalidCommand(t *testing.T) {
-	dir := writePlugin(t, `function Create(args) LugoExec("../echo", {}) return 0 end`)
+	dir := writePlugin(t, `Commands = { main = function(args) LugoExec("../echo", {}) return 0 end }`)
 
-	_, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	_, err := Run(dir, []string{"main"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "invalid command name") {
 		t.Fatalf("expected invalid command error, got %v", err)
 	}
@@ -261,15 +275,17 @@ func TestLugoExecInvalidCommand(t *testing.T) {
 
 func TestLugoManifestReturnsCopy(t *testing.T) {
 	dir := writePlugin(t, `
-function Create(args)
-	local info = LugoManifest()
-	LugoLog(LogLevels.INFO, info.name .. " " .. info.version .. " by " .. info.author)
-	LugoLog(LogLevels.INFO, "folder=" .. info.folders[1].path .. " (" .. info.folders[1].mode .. ")")
-	info.version = "hacked"
-	local again = LugoManifest()
-	LugoLog(LogLevels.INFO, "version_after=" .. again.version)
-	return 0
-end
+Commands = {
+	main = function(args)
+		local info = LugoManifest()
+		LugoLog(LogLevels.INFO, info.name .. " " .. info.version .. " by " .. info.author)
+		LugoLog(LogLevels.INFO, "folder=" .. info.folders[1].path .. " (" .. info.folders[1].mode .. ")")
+		info.version = "hacked"
+		local again = LugoManifest()
+		LugoLog(LogLevels.INFO, "version_after=" .. again.version)
+		return 0
+	end,
+}
 `)
 	manifestJSON := `{"name":"ManifestDemo","version":"1.2.3","command":"md","description":"desc","author":"Alice","permissions":{"folders":[{"path":"/tmp/demo","mode":"read"}]}}`
 	manifestPath := filepath.Join(dir, "manifest.json")
@@ -278,7 +294,7 @@ end
 	}
 
 	var out bytes.Buffer
-	if _, err := Run(dir, nil, Options{Out: &out, Err: &bytes.Buffer{}}); err != nil {
+	if _, err := Run(dir, []string{"main"}, Options{Out: &out, Err: &bytes.Buffer{}}); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}
 	text := out.String()
