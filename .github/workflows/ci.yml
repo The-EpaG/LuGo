@@ -24,3 +24,32 @@ jobs:
         run: go test ./...
       - name: Build
         run: go build -o lugo .
+
+  tag:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create and push release tag
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < cmd/version.txt)"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version in cmd/version.txt: $VERSION (expected x.y.z)" >&2
+            exit 1
+          fi
+          TAG="v$VERSION"
+          echo "Release version: $VERSION -> tag $TAG"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git ls-remote --tags origin "refs/tags/$TAG" | grep -q .; then
+            echo "Error: tag $TAG already exists on origin. Bump cmd/version.txt before releasing." >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"

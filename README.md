@@ -9,11 +9,15 @@ go build -o lugo .
 ./lugo --version
 ```
 
-Release builds can inject a version:
+The version is stored in `cmd/version.txt` (currently `1.0.0`) and embedded in the binary. Release builds can override it:
 
 ```sh
 go build -ldflags "-X github.com/The-EpaG/Lugo/cmd.appVersion=1.2.3" -o lugo .
 ```
+
+## CI
+
+GitHub Actions runs `go vet`, `go test` and `go build` on push to `main` and on pull requests to `main`. On push to `main`, after the tests pass, the `tag` job reads `cmd/version.txt`, creates the tag `v<version>` and pushes it; if that tag already exists the job fails (bump `cmd/version.txt` before releasing).
 
 ## Development container
 
@@ -74,7 +78,7 @@ Every plugin repository must contain a `manifest.json` at its root:
 ```json
 {
     "name": "Lugo-BasePlugin",
-    "version": "0.0.2",
+    "version": "1.0.0",
     "command": "lbp",
     "description": "Example plugin that simulates a backup",
     "author": "The-EpaG",

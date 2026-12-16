@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"runtime/debug"
@@ -11,9 +12,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// appVersion can be overridden at build time with:
+//go:embed version.txt
+var embeddedVersion string
+
+// appVersion defaults to version.txt and can be overridden at build time with:
 // -ldflags "-X github.com/The-EpaG/Lugo/cmd.appVersion=1.2.3"
-var appVersion = "dev"
+var appVersion = strings.TrimSpace(embeddedVersion)
 
 func buildVersion() string {
 	if appVersion != "" && appVersion != "dev" {
