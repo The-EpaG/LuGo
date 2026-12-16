@@ -10,12 +10,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var upgradeYes bool
+var (
+	upgradeYes bool
+	upgradePre bool
+)
 
 var upgradeCmd = &cobra.Command{
 	Use:   "upgrade [plugins...]",
 	Short: "Upgrade installed plugins",
-	Long:  `Upgrade installed plugins.`,
+	Long:  `Upgrade installed plugins to the latest remote semver tag.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var installedPlugins []manifest.PluginManifest
 		if len(args) > 0 {
@@ -27,13 +30,22 @@ var upgradeCmd = &cobra.Command{
 				if pluginManifest == nil {
 					return fmt.Errorf("plugin %q is not installed", pluginName)
 				}
+				if pluginManifest.Local {
+					return fmt.Errorf("plugin %q is a local development install and cannot be upgraded", pluginName)
+				}
 				installedPlugins = append(installedPlugins, *pluginManifest)
 			}
 		} else {
-			var err error
-			installedPlugins, err = plugin.ListPlugins()
+			allPlugins, err := plugin.ListPlugins()
 			if err != nil {
 				return fmt.Errorf("error retrieving the list of installed plugins: %w", err)
+			}
+			for _, p := range allPlugins {
+				if p.Local {
+					ui.Warnf("Skipping local development plugin %q", p.Name)
+					continue
+				}
+				installedPlugins = append(installedPlugins, p)
 			}
 			if len(installedPlugins) == 0 {
 				ui.Info("No installed plugins to upgrade.")
@@ -42,7 +54,7 @@ var upgradeCmd = &cobra.Command{
 		}
 
 		ui.Info("Checking for updates...")
-		upgradablePlugins, checkErrors := gitops.CheckForUpdates(installedPlugins)
+		upgradablePlugins, checkErrors := gitops.CheckForUpdates(installedPlugins, upgradePre)
 		if len(checkErrors) > 0 {
 			for _, err := range checkErrors {
 				ui.Error(err)
@@ -93,5 +105,6 @@ var upgradeCmd = &cobra.Command{
 
 func init() {
 	upgradeCmd.Flags().BoolVar(&upgradeYes, "yes", false, "Approve changed permissions without asking")
+	upgradeCmd.Flags().BoolVar(&upgradePre, "pre", false, "Consider prerelease tags")
 	rootCmd.AddCommand(upgradeCmd)
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/The-EpaG/Lugo/internal/gitops"
+	"github.com/The-EpaG/Lugo/internal/manifest"
 	"github.com/The-EpaG/Lugo/internal/plugin"
 	luaruntime "github.com/The-EpaG/Lugo/internal/runtime"
 )
@@ -72,8 +73,9 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 	src := t.TempDir()
 	writePluginFiles(t, src, "0.1.0", pluginMain("0.1.0"))
 	initRepo(t, src)
+	runGit(t, src, "tag", "v0.1.0")
 
-	if _, err := plugin.Install(src, "", nil); err != nil {
+	if _, err := plugin.Install(src, "v0.1.0", nil); err != nil {
 		t.Fatalf("Install failed: %v", err)
 	}
 
@@ -104,13 +106,17 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 	writePluginFiles(t, src, "0.2.0", pluginMain("0.2.0"))
 	runGit(t, src, "add", "-A")
 	runGit(t, src, "commit", "-m", "bump to 0.2.0")
+	runGit(t, src, "tag", "-a", "v0.2.0", "-m", "release 0.2.0")
 
-	upgradable, checkErrors := gitops.CheckForUpdates(installed)
+	upgradable, checkErrors := gitops.CheckForUpdates(installed, false)
 	if len(checkErrors) > 0 {
 		t.Fatalf("CheckForUpdates returned errors: %v", checkErrors)
 	}
-	if len(upgradable) != 1 || upgradable[0].NewVersion != "0.2.0" {
-		t.Fatalf("expected 1 upgradable plugin at 0.2.0, got %+v", upgradable)
+	if len(upgradable) != 1 || upgradable[0].NewVersion != "0.2.0" || upgradable[0].NewTag != "v0.2.0" {
+		t.Fatalf("expected 1 upgradable plugin at 0.2.0 (tag v0.2.0), got %+v", upgradable)
+	}
+	if upgradable[0].RemoteManifest == nil {
+		t.Fatal("expected RemoteManifest to be populated")
 	}
 
 	upgraded, upgradeErrors := gitops.UpgradePlugins(upgradable)
@@ -137,7 +143,7 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 		t.Fatalf("unexpected plugin output after upgrade: %q", out.String())
 	}
 
-	upgradable, checkErrors = gitops.CheckForUpdates(installed)
+	upgradable, checkErrors = gitops.CheckForUpdates(installed, false)
 	if len(checkErrors) > 0 || len(upgradable) != 0 {
 		t.Fatalf("expected no updates, got plugins=%+v errors=%v", upgradable, checkErrors)
 	}
@@ -154,7 +160,34 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 	}
 }
 
-func TestInstallFromBranchRef(t *testing.T) {
+func TestInstallRejectsManifestTagMismatch(t *testing.T) {
+	setupXDG(t)
+	pluginDir := t.TempDir()
+	t.Setenv(plugin.PluginDirEnv, pluginDir)
+
+	src := t.TempDir()
+	writePluginFiles(t, src, "0.3.0", pluginMain("0.3.0"))
+	initRepo(t, src)
+	runGit(t, src, "tag", "v0.3.0")
+	writePluginFiles(t, src, "0.2.0", pluginMain("0.2.0"))
+	runGit(t, src, "add", "-A")
+	runGit(t, src, "commit", "-m", "mismatched manifest version")
+	runGit(t, src, "tag", "v0.4.0")
+
+	if _, err := plugin.Install(src, "v0.4.0", nil); err == nil || !strings.Contains(err.Error(), "does not match tag") {
+		t.Fatalf("expected manifest/tag mismatch error, got %v", err)
+	}
+
+	entries, err := os.ReadDir(pluginDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected plugin dir to stay clean, found %d entries", len(entries))
+	}
+}
+
+func TestCheckForUpdatesPrereleaseAndNoTags(t *testing.T) {
 	setupXDG(t)
 	pluginDir := t.TempDir()
 	t.Setenv(plugin.PluginDirEnv, pluginDir)
@@ -163,22 +196,31 @@ func TestInstallFromBranchRef(t *testing.T) {
 	writePluginFiles(t, src, "0.1.0", pluginMain("0.1.0"))
 	initRepo(t, src)
 
-	runGit(t, src, "checkout", "-b", "dev")
-	writePluginFiles(t, src, "0.9.0", pluginMain("0.9.0"))
-	runGit(t, src, "add", "-A")
-	runGit(t, src, "commit", "-m", "dev version")
-	runGit(t, src, "checkout", "main")
-
-	if _, err := plugin.Install(src, "dev", nil); err != nil {
-		t.Fatalf("Install with branch ref failed: %v", err)
+	// Repo with no tags: update check must report an error.
+	writePluginFiles(t, src, "0.1.0", pluginMain("0.1.0"))
+	runGit(t, src, "tag", "v0.1.0")
+	if _, err := plugin.Install(src, "v0.1.0", nil); err != nil {
+		t.Fatalf("Install failed: %v", err)
 	}
 
 	installed, err := plugin.ListPlugins()
 	if err != nil {
-		t.Fatalf("ListPlugins failed: %v", err)
+		t.Fatal(err)
 	}
-	if len(installed) != 1 || installed[0].Version != "0.9.0" {
-		t.Fatalf("expected version 0.9.0 from dev branch, got %+v", installed)
+
+	writePluginFiles(t, src, "0.2.0-rc.1", pluginMain("0.2.0-rc.1"))
+	runGit(t, src, "add", "-A")
+	runGit(t, src, "commit", "-m", "0.2.0-rc.1")
+	runGit(t, src, "tag", "v0.2.0-rc.1")
+
+	upgradable, checkErrors := gitops.CheckForUpdates(installed, false)
+	if len(checkErrors) != 0 || len(upgradable) != 0 {
+		t.Fatalf("stable-only update check should ignore prereleases, got %+v errors=%v", upgradable, checkErrors)
+	}
+
+	upgradable, checkErrors = gitops.CheckForUpdates(installed, true)
+	if len(checkErrors) != 0 || len(upgradable) != 1 || upgradable[0].NewTag != "v0.2.0-rc.1" {
+		t.Fatalf("expected prerelease update with --pre, got %+v errors=%v", upgradable, checkErrors)
 	}
 }
 
@@ -268,8 +310,9 @@ func TestInstallRejectsInvalidManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	initRepo(t, src)
+	runGit(t, src, "tag", "v1.0.0")
 
-	if _, err := plugin.Install(src, "", nil); err == nil {
+	if _, err := plugin.Install(src, "v1.0.0", nil); err == nil {
 		t.Fatal("expected Install to reject invalid manifest")
 	}
 
@@ -323,5 +366,65 @@ func TestRemoveKeepsOrDeletesDataDir(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(src, "manifest.json")); err != nil {
 		t.Fatalf("expected source files to be preserved: %v", err)
+	}
+}
+
+func TestUpgradeRollbackOnManifestMismatch(t *testing.T) {
+	setupXDG(t)
+	pluginDir := t.TempDir()
+	t.Setenv(plugin.PluginDirEnv, pluginDir)
+
+	src := t.TempDir()
+	writePluginFiles(t, src, "0.1.0", pluginMain("0.1.0"))
+	initRepo(t, src)
+	runGit(t, src, "tag", "v0.1.0")
+
+	if _, err := plugin.Install(src, "v0.1.0", nil); err != nil {
+		t.Fatalf("Install failed: %v", err)
+	}
+	installed, err := plugin.ListPlugins()
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("ListPlugins failed: %v (plugins=%v)", err, installed)
+	}
+
+	// Publish a tag whose manifest version does not match the tag.
+	writePluginFiles(t, src, "9.9.9", pluginMain("0.2.0"))
+	runGit(t, src, "add", "-A")
+	runGit(t, src, "commit", "-m", "bad manifest version")
+	runGit(t, src, "tag", "v0.2.0")
+
+	forced := installed[0]
+	forced.NewVersion = "0.2.0"
+	forced.NewTag = "v0.2.0"
+
+	upgraded, errs := gitops.UpgradePlugins([]manifest.PluginManifest{forced})
+	if len(errs) == 0 || len(upgraded) != 0 {
+		t.Fatalf("expected upgrade failure, got upgraded=%+v errors=%v", upgraded, errs)
+	}
+
+	installed, err = plugin.ListPlugins()
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("ListPlugins after rollback failed: %v (plugins=%v)", err, installed)
+	}
+	if installed[0].Version != "0.1.0" {
+		t.Fatalf("expected version 0.1.0 after rollback, got %q", installed[0].Version)
+	}
+
+	var out, errOut bytes.Buffer
+	if _, err := luaruntime.Run(*installed[0].Path, []string{"rollback"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
+		t.Fatalf("Run after rollback failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "[INFO] v0.1.0 ciao rollback") {
+		t.Fatalf("unexpected output after rollback: %q", out.String())
+	}
+
+	entries, err := os.ReadDir(pluginDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".lugo-backup-") {
+			t.Fatalf("leftover backup directory: %s", entry.Name())
+		}
 	}
 }
