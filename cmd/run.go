@@ -66,7 +66,13 @@ func buildFolderMounts(base *manifest.Permissions, readDirs, writeDirs []string)
 	modes := map[string]string{}
 	if base != nil {
 		for _, f := range base.Folders {
-			modes[filepath.Clean(f.Path)] = f.Mode
+			path := filepath.Clean(f.Path)
+			info, err := os.Stat(path)
+			if err != nil || !info.IsDir() {
+				ui.Warnf("Skipping unavailable folder %q declared in manifest", path)
+				continue
+			}
+			modes[path] = f.Mode
 		}
 	}
 
@@ -108,13 +114,6 @@ func buildFolderMounts(base *manifest.Permissions, readDirs, writeDirs []string)
 
 	var result []manifest.FolderPermission
 	for path, mode := range modes {
-		info, err := os.Stat(path)
-		if err != nil {
-			return nil, fmt.Errorf("required folder %q: %w", path, err)
-		}
-		if !info.IsDir() {
-			return nil, fmt.Errorf("required folder %q is not a directory", path)
-		}
 		result = append(result, manifest.FolderPermission{Path: path, Mode: mode})
 	}
 	sort.Slice(result, func(i, j int) bool {
@@ -267,6 +266,12 @@ func runPluginCommand(name string, args []string, opts runOptions) (int, error) 
 	network := opts.Net || (rec.Permissions != nil && rec.Permissions.Network)
 	preApproved := approvedCommandsFor(rec)
 
+	manifestInfoJSON, err := json.Marshal(luaruntime.ManifestInfoFromManifest(found))
+	if err != nil {
+		return 0, fmt.Errorf("could not encode manifest info: %w", err)
+	}
+	manifestInfo := string(manifestInfoJSON)
+
 	ipcDir, err := os.MkdirTemp("", "lugo-ipc-*")
 	if err != nil {
 		return 0, fmt.Errorf("could not create IPC directory: %w", err)
@@ -298,6 +303,7 @@ func runPluginCommand(name string, args []string, opts runOptions) (int, error) 
 			"LUGO_DATA=" + dataDir,
 			"TMPDIR=/tmp",
 			sandbox.IPCSocketEnv + "=" + socketPath,
+			sandbox.ManifestInfoEnv + "=" + manifestInfo,
 		}
 		if len(preApproved) > 0 {
 			childEnv = append(childEnv, sandbox.PreApprovedEnv+"="+strings.Join(preApproved, ","))
@@ -318,6 +324,7 @@ func runPluginCommand(name string, args []string, opts runOptions) (int, error) 
 			Network:             network,
 			PreApprovedCommands: preApproved,
 			IPCSocketPath:       socketPath,
+			ManifestInfo:        manifestInfo,
 			Debug:               opts.Debug,
 			Args:                args,
 		}, lugoExe)
@@ -353,8 +360,10 @@ func runExecChild(args []string) (int, error) {
 	debug := os.Getenv(sandbox.DebugEnv) == "1"
 	preApprovedRaw := os.Getenv(sandbox.PreApprovedEnv)
 	socketPath := os.Getenv(sandbox.IPCSocketEnv)
+	manifestInfoRaw := os.Getenv(sandbox.ManifestInfoEnv)
 	_ = os.Unsetenv(sandbox.PreApprovedEnv)
 	_ = os.Unsetenv(sandbox.IPCSocketEnv)
+	_ = os.Unsetenv(sandbox.ManifestInfoEnv)
 	_ = os.Unsetenv(sandbox.DebugEnv)
 
 	var approved []string
@@ -366,10 +375,20 @@ func runExecChild(args []string) (int, error) {
 		}
 	}
 
+	var manifestInfo *luaruntime.ManifestInfo
+	if manifestInfoRaw != "" {
+		var info luaruntime.ManifestInfo
+		if err := json.Unmarshal([]byte(manifestInfoRaw), &info); err != nil {
+			return 0, fmt.Errorf("invalid manifest info: %w", err)
+		}
+		manifestInfo = &info
+	}
+
 	opts := luaruntime.Options{
 		Debug:            debug,
 		Out:              os.Stdout,
 		Err:              os.Stderr,
+		Manifest:         manifestInfo,
 		ApprovedCommands: approved,
 	}
 	if socketPath != "" {

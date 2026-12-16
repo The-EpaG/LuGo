@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/The-EpaG/Lugo/internal/manifest"
 	lua "github.com/yuin/gopher-lua"
 )
 
@@ -22,10 +23,43 @@ const (
 
 var commandNamePattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
 
+type FolderInfo struct {
+	Path string `json:"path"`
+	Mode string `json:"mode"`
+}
+
+type ManifestInfo struct {
+	Name        string       `json:"name"`
+	Version     string       `json:"version"`
+	Command     string       `json:"command"`
+	Description string       `json:"description,omitempty"`
+	Author      string       `json:"author,omitempty"`
+	Folders     []FolderInfo `json:"folders,omitempty"`
+}
+
+// ManifestInfoFromManifest builds the read-only metadata exposed to plugins
+// through LugoManifest().
+func ManifestInfoFromManifest(m *manifest.PluginManifest) *ManifestInfo {
+	info := &ManifestInfo{
+		Name:        m.Name,
+		Version:     m.Version,
+		Command:     m.Command(),
+		Description: m.Description,
+		Author:      m.Author,
+	}
+	if resolved, err := m.ResolvedPermissions(); err == nil {
+		for _, folder := range resolved.Folders {
+			info.Folders = append(info.Folders, FolderInfo{Path: folder.Path, Mode: folder.Mode})
+		}
+	}
+	return info
+}
+
 type Options struct {
 	Debug            bool
 	Out              io.Writer
 	Err              io.Writer
+	Manifest         *ManifestInfo
 	ApprovedCommands []string
 	// RequestApproval is called for commands that are not pre-approved.
 	// Returning allow=true, always=false allows only this invocation.
@@ -46,8 +80,15 @@ func Run(pluginPath string, args []string, opts Options) (int, error) {
 	L := lua.NewState(lua.Options{SkipOpenLibs: true})
 	defer L.Close()
 
+	info := opts.Manifest
+	if info == nil {
+		if m, err := manifest.Read(pluginPath); err == nil {
+			info = ManifestInfoFromManifest(m)
+		}
+	}
+
 	openSafeLibs(L)
-	registerHostAPI(L, opts)
+	registerHostAPI(L, opts, info)
 
 	if err := L.DoFile(mainFile); err != nil {
 		return 0, fmt.Errorf("failed to load %s: %w", mainFile, err)
@@ -111,7 +152,32 @@ func openSafeLibs(L *lua.LState) {
 	}
 }
 
-func registerHostAPI(L *lua.LState, opts Options) {
+func registerHostAPI(L *lua.LState, opts Options, info *ManifestInfo) {
+	if info == nil {
+		info = &ManifestInfo{}
+	}
+
+	L.SetGlobal("LugoManifest", L.NewFunction(func(L *lua.LState) int {
+		t := L.NewTable()
+		t.RawSetString("name", lua.LString(info.Name))
+		t.RawSetString("version", lua.LString(info.Version))
+		t.RawSetString("command", lua.LString(info.Command))
+		t.RawSetString("description", lua.LString(info.Description))
+		t.RawSetString("author", lua.LString(info.Author))
+
+		folders := L.NewTable()
+		for i, folder := range info.Folders {
+			entry := L.NewTable()
+			entry.RawSetString("path", lua.LString(folder.Path))
+			entry.RawSetString("mode", lua.LString(folder.Mode))
+			folders.RawSetInt(i+1, entry)
+		}
+		t.RawSetString("folders", folders)
+
+		L.Push(t)
+		return 1
+	}))
+
 	levels := L.NewTable()
 	levels.RawSetString("DEBUG", lua.LNumber(LogLevelDebug))
 	levels.RawSetString("INFO", lua.LNumber(LogLevelInfo))

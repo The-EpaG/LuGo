@@ -258,3 +258,45 @@ func TestLugoExecInvalidCommand(t *testing.T) {
 		t.Fatalf("expected invalid command error, got %v", err)
 	}
 }
+
+func TestLugoManifestReturnsCopy(t *testing.T) {
+	dir := writePlugin(t, `
+function Create(args)
+	local info = LugoManifest()
+	LugoLog(LogLevels.INFO, info.name .. " " .. info.version .. " by " .. info.author)
+	LugoLog(LogLevels.INFO, "folder=" .. info.folders[1].path .. " (" .. info.folders[1].mode .. ")")
+	info.version = "hacked"
+	local again = LugoManifest()
+	LugoLog(LogLevels.INFO, "version_after=" .. again.version)
+	return 0
+end
+`)
+	manifestJSON := `{"name":"ManifestDemo","version":"1.2.3","command":"md","description":"desc","author":"Alice","permissions":{"folders":[{"path":"/tmp/demo","mode":"read"}]}}`
+	manifestPath := filepath.Join(dir, "manifest.json")
+	if err := os.WriteFile(manifestPath, []byte(manifestJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if _, err := Run(dir, nil, Options{Out: &out, Err: &bytes.Buffer{}}); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"[INFO] ManifestDemo 1.2.3 by Alice",
+		"[INFO] folder=/tmp/demo (read)",
+		"[INFO] version_after=1.2.3",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output missing %q:\n%s", want, text)
+		}
+	}
+
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != manifestJSON {
+		t.Fatalf("manifest.json was modified: %q", string(data))
+	}
+}

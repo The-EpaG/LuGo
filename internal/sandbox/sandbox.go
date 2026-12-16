@@ -15,6 +15,7 @@ const (
 	DataDirPath      = "/data"
 	IPCSocketEnv     = "LUGO_IPC_SOCK"
 	PreApprovedEnv   = "LUGO_PREAPPROVED_COMMANDS"
+	ManifestInfoEnv  = "LUGO_MANIFEST_INFO"
 	DebugEnv         = "LUGO_CHILD_DEBUG"
 	SandboxPathValue = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
@@ -26,6 +27,7 @@ type Spec struct {
 	Network             bool
 	PreApprovedCommands []string
 	IPCSocketPath       string
+	ManifestInfo        string
 	Debug               bool
 	Args                []string
 }
@@ -59,7 +61,13 @@ func Args(spec Spec, lugoBinary string) ([]string, error) {
 
 	args = append(args, "--ro-bind", lugoBinary, BinaryPath)
 
-	for _, path := range []string{"/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc/ld.so.cache"} {
+	for _, path := range []string{
+		"/usr", "/bin", "/lib", "/lib64", "/sbin",
+		"/etc/ld.so.cache",
+		"/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf",
+		"/etc/host.conf", "/etc/protocols", "/etc/services",
+		"/etc/ssl", "/etc/ca-certificates", "/etc/pki",
+	} {
 		if _, err := os.Lstat(path); err == nil {
 			args = append(args, "--ro-bind", path, path)
 		}
@@ -108,6 +116,9 @@ func Args(spec Spec, lugoBinary string) ([]string, error) {
 	}
 	if len(spec.PreApprovedCommands) > 0 {
 		args = append(args, "--setenv", PreApprovedEnv, strings.Join(spec.PreApprovedCommands, ","))
+	}
+	if spec.ManifestInfo != "" {
+		args = append(args, "--setenv", ManifestInfoEnv, spec.ManifestInfo)
 	}
 	if spec.Debug {
 		args = append(args, "--setenv", DebugEnv, "1")

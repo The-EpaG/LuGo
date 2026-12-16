@@ -100,6 +100,8 @@ func createPlugin(name, dir, templateURL string) (string, error) {
 	pluginManifest.Name = name
 	pluginManifest.CommandName = &commandName
 	pluginManifest.Description = "A Lugo plugin"
+	pluginManifest.Author = gitConfigUserName()
+	pluginManifest.Permissions = nil
 	if err := manifest.Write(clonedPath, pluginManifest); err != nil {
 		return "", fmt.Errorf("failed to write plugin manifest: %w", err)
 	}
@@ -119,6 +121,14 @@ func createPlugin(name, dir, templateURL string) (string, error) {
 	}
 
 	return target, nil
+}
+
+func gitConfigUserName() string {
+	out, err := exec.Command("git", "config", "user.name").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func initGitRepo(dir string) error {

@@ -47,7 +47,7 @@ Permission approvals are stored in `~/.config/lugo/approvals.json` (or `$XDG_CON
 | --- | --- |
 | `lugo install <url> [--version <tag>] [--pre] [--yes]` | Install a plugin from a Git repository at a semver tag |
 | `lugo install --local <path> [--yes]` | Development install: symlink a local plugin directory |
-| `lugo new <name> [dir] [--template <url>]` | Create a new plugin from the Lugo-BasePlugin template |
+| `lugo new <name> [dir] [--template <url>]` | Create a new plugin from the Lugo-BasePlugin template (demo permissions are not copied) |
 | `lugo list` | List installed plugins (with description and `[local: /path]` marker) |
 | `lugo update [--pre] [plugins...]` | Check for newer semver tags on the remote |
 | `lugo upgrade [--pre] [--yes] [plugins...]` | Upgrade installed plugins to the latest tag (with backup/rollback) |
@@ -77,6 +77,7 @@ Every plugin repository must contain a `manifest.json` at its root:
     "version": "0.0.2",
     "command": "lbp",
     "description": "Example plugin that simulates a backup",
+    "author": "The-EpaG",
     "permissions": {
         "folders": [
             { "path": "/etc/alsa", "mode": "read" },
@@ -92,8 +93,9 @@ Every plugin repository must contain a `manifest.json` at its root:
 - `version` (required): semver version; must match the installed Git tag.
 - `command` (optional): command that runs the plugin; defaults to `name`.
 - `description` (optional): shown by `lugo list`.
+- `author` (optional): available to the plugin via `LugoManifest()`.
 - `permissions` (optional):
-  - `folders`: host folders always visible to the plugin, with `mode` `read` or `read-write`. Paths must be absolute or start with `~` or `$HOME`.
+  - `folders`: host folders always visible to the plugin, with `mode` `read` or `read-write`. Paths must be absolute or start with `~` or `$HOME`. Folders declared in the manifest that do not exist at runtime are skipped with a warning.
   - `commands`: commands the plugin may execute without asking at runtime.
   - `network`: whether the plugin gets network access.
 
@@ -103,7 +105,7 @@ When installing a plugin, Lugo shows the requested permissions (with resolved pa
 
 Plugins run inside [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`):
 
-- read-only: `/usr`, `/bin`, `/lib`, `/lib64`, `/sbin`, `/etc/ld.so.cache` (when present), the plugin source directory and manifest folders with `mode: read`;
+- read-only: `/usr`, `/bin`, `/lib`, `/lib64`, `/sbin`, `/etc/ld.so.cache`, resolver files (`/etc/resolv.conf`, `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/host.conf`, `/etc/protocols`, `/etc/services`), `/etc/ssl`, `/etc/ca-certificates`, `/etc/pki` (when present), the plugin source directory and manifest folders with `mode: read`;
 - read-write: `/data` (the plugin data directory), manifest folders with `mode: read-write`, and folders granted at launch;
 - private tmpfs `/tmp`, minimal `/dev` and `/proc`;
 - all namespaces unshared (`--unshare-all --die-with-parent --new-session`); network is available only if the approved manifest grants it or `--net` is passed;
@@ -143,6 +145,7 @@ end
 - Return value: a number used as the process exit code (`0` = success); `nil` is treated as `0`.
 - `LugoLog(level, message)`: `LogLevels.DEBUG` is printed only with `--debug`; `INFO` and `DEBUG` go to stdout, `ERROR` to stderr.
 - `LogLevels`: `DEBUG`, `INFO`, `ERROR`.
+- `LugoManifest()` returns a copy of the metadata read from the plugin's `manifest.json` (with folder paths already resolved): `name`, `version`, `command`, `description`, `author`, and `folders` (array of `{ path = ..., mode = ... }`). Modifying the returned table does not affect the manifest, and the plugin source directory is mounted read-only so a plugin cannot modify itself.
 - `LugoExec(command, argsTable)` returns `exitCode, stdout, stderr` and executes the command inside the sandbox. Commands declared in the approved manifest run without asking; any other command triggers a runtime prompt `[y]es/[n]o/[a]lways` from the parent Lugo process. "Always" is remembered in `approvals.json`; "yes" applies to that single invocation. Command names are restricted to letters, digits and `. _ + -`.
 - Lua standard libraries `os.execute` and `io.popen` are removed and the `debug` library is not loaded. Other `io`/`os` file access is confined by the sandbox mounts.
 
