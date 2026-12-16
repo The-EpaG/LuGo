@@ -61,6 +61,46 @@ func Install(repoURL, ref string) error {
 	return nil
 }
 
+func InstallLocal(pluginPath string) error {
+	absPath, err := filepath.Abs(pluginPath)
+	if err != nil {
+		return fmt.Errorf("could not resolve plugin path %q: %w", pluginPath, err)
+	}
+
+	realPath, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return fmt.Errorf("could not resolve plugin path %q: %w", pluginPath, err)
+	}
+
+	pluginManifest, err := manifest.Read(realPath)
+	if err != nil {
+		return fmt.Errorf("failed to read plugin manifest: %w", err)
+	}
+
+	if existingPlugin, err := GetPluginManifest(pluginManifest.Name); err != nil {
+		return fmt.Errorf("could not check installed plugins: %w", err)
+	} else if existingPlugin != nil {
+		return fmt.Errorf("plugin %q is already installed", existingPlugin.Name)
+	}
+
+	pluginDir, err := PluginDir()
+	if err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(pluginDir, 0755); err != nil {
+		return fmt.Errorf("could not create plugin directory %q: %w", pluginDir, err)
+	}
+
+	linkPath := filepath.Join(pluginDir, pluginManifest.Name)
+	if err := os.Symlink(realPath, linkPath); err != nil {
+		return fmt.Errorf("failed to create symlink %q: %w", linkPath, err)
+	}
+
+	ui.Warnf("Plugin %q installed in local development mode from %s: for development only, not recommended for normal use.", pluginManifest.Name, realPath)
+	return nil
+}
+
 func Remove(pluginName string) error {
 	pluginManifest, err := GetPluginManifest(pluginName)
 	if err != nil {
@@ -68,6 +108,12 @@ func Remove(pluginName string) error {
 	}
 	if pluginManifest == nil {
 		return fmt.Errorf("plugin %q is not installed", pluginName)
+	}
+	if pluginManifest.Local {
+		if err := os.Remove(*pluginManifest.Path); err != nil {
+			return fmt.Errorf("failed to remove plugin link %q: %w", *pluginManifest.Path, err)
+		}
+		return nil
 	}
 	if err := os.RemoveAll(*pluginManifest.Path); err != nil {
 		return fmt.Errorf("failed to remove plugin directory %q: %w", *pluginManifest.Path, err)
@@ -93,17 +139,37 @@ func ListPlugins() ([]manifest.PluginManifest, error) {
 
 	var plugins []manifest.PluginManifest
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+		if strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 
 		pluginPath := filepath.Join(pluginDir, entry.Name())
+		isLink := entry.Type()&os.ModeSymlink != 0
+
+		if isLink {
+			info, err := os.Stat(pluginPath)
+			if err != nil {
+				return nil, fmt.Errorf("failed to follow plugin symlink %q: %w", pluginPath, err)
+			}
+			if !info.IsDir() {
+				continue
+			}
+		} else if !entry.IsDir() {
+			continue
+		}
+
 		pluginManifest, err := manifest.Read(pluginPath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read manifest for plugin in %q: %w", pluginPath, err)
 		}
 
 		pluginManifest.Path = &pluginPath
+		if isLink {
+			pluginManifest.Local = true
+			if target, err := os.Readlink(pluginPath); err == nil {
+				pluginManifest.LinkTarget = target
+			}
+		}
 		plugins = append(plugins, *pluginManifest)
 	}
 

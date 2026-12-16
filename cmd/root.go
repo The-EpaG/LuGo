@@ -21,7 +21,7 @@ built with Go.`,
 
 func isInternalCommand(name string) bool {
 	switch name {
-	case "install", "remove", "list", "update", "upgrade", "help", "completion":
+	case "install", "new", "remove", "list", "update", "upgrade", "help", "completion":
 		return true
 	}
 	return false
