@@ -1,10 +1,15 @@
 package runtime
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -15,10 +20,16 @@ const (
 	LogLevelError = 3
 )
 
+var commandNamePattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
+
 type Options struct {
-	Debug bool
-	Out   io.Writer
-	Err   io.Writer
+	Debug            bool
+	Out              io.Writer
+	Err              io.Writer
+	ApprovedCommands []string
+	// RequestApproval is called for commands that are not pre-approved.
+	// Returning allow=true, always=false allows only this invocation.
+	RequestApproval func(command string, args []string) (allow bool, always bool, err error)
 }
 
 // Run loads <pluginPath>/main.lua and calls Create(args).
@@ -32,9 +43,10 @@ func Run(pluginPath string, args []string, opts Options) (int, error) {
 	}
 
 	mainFile := filepath.Join(pluginPath, "main.lua")
-	L := lua.NewState()
+	L := lua.NewState(lua.Options{SkipOpenLibs: true})
 	defer L.Close()
 
+	openSafeLibs(L)
 	registerHostAPI(L, opts)
 
 	if err := L.DoFile(mainFile); err != nil {
@@ -71,6 +83,34 @@ func Run(pluginPath string, args []string, opts Options) (int, error) {
 	}
 }
 
+func openSafeLibs(L *lua.LState) {
+	libs := []struct {
+		name string
+		fn   lua.LGFunction
+	}{
+		{lua.LoadLibName, lua.OpenPackage},
+		{lua.BaseLibName, lua.OpenBase},
+		{lua.TabLibName, lua.OpenTable},
+		{lua.StringLibName, lua.OpenString},
+		{lua.MathLibName, lua.OpenMath},
+		{lua.CoroutineLibName, lua.OpenCoroutine},
+		{lua.IoLibName, lua.OpenIo},
+		{lua.OsLibName, lua.OpenOs},
+	}
+	for _, lib := range libs {
+		L.Push(L.NewFunction(lib.fn))
+		L.Push(lua.LString(lib.name))
+		L.Call(1, 0)
+	}
+
+	if osLib, ok := L.GetGlobal("os").(*lua.LTable); ok {
+		osLib.RawSetString("execute", lua.LNil)
+	}
+	if ioLib, ok := L.GetGlobal("io").(*lua.LTable); ok {
+		ioLib.RawSetString("popen", lua.LNil)
+	}
+}
+
 func registerHostAPI(L *lua.LState, opts Options) {
 	levels := L.NewTable()
 	levels.RawSetString("DEBUG", lua.LNumber(LogLevelDebug))
@@ -96,5 +136,67 @@ func registerHostAPI(L *lua.LState, opts Options) {
 		}
 
 		return 0
+	}))
+
+	approved := map[string]bool{}
+	for _, command := range opts.ApprovedCommands {
+		approved[command] = true
+	}
+
+	L.SetGlobal("LugoExec", L.NewFunction(func(L *lua.LState) int {
+		command := L.CheckString(1)
+		if !commandNamePattern.MatchString(command) {
+			L.RaiseError("invalid command name %q", command)
+			return 0
+		}
+
+		var args []string
+		if L.GetTop() >= 2 && L.Get(2) != lua.LNil {
+			argTable := L.CheckTable(2)
+			for i := 1; i <= argTable.Len(); i++ {
+				args = append(args, argTable.RawGetInt(i).String())
+			}
+		}
+
+		if !approved[command] {
+			if opts.RequestApproval == nil {
+				L.RaiseError("command %q is not approved", command)
+				return 0
+			}
+			allow, always, err := opts.RequestApproval(command, args)
+			if err != nil {
+				L.RaiseError("could not request approval for command %q: %v", command, err)
+				return 0
+			}
+			if !allow {
+				L.RaiseError("command %q was not approved", command)
+				return 0
+			}
+			if always {
+				approved[command] = true
+			}
+		}
+
+		ctx := context.Background()
+		cmd := exec.CommandContext(ctx, command, args...)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+
+		code := 0
+		if err := cmd.Run(); err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				code = exitErr.ExitCode()
+			} else {
+				code = -1
+				stderr.WriteString(err.Error() + "\n")
+			}
+		}
+
+		L.Push(lua.LNumber(code))
+		L.Push(lua.LString(stdout.String()))
+		L.Push(lua.LString(stderr.String()))
+		return 3
 	}))
 }

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/The-EpaG/Lugo/internal/manifest"
 )
 
 const PluginDirEnv = "LUGO_PLUGIN_DIR"
@@ -25,4 +27,22 @@ func PluginDir() (string, error) {
 	}
 
 	return filepath.Join(home, ".local", "share", "lugo", "plugins"), nil
+}
+
+// DataDir returns the private writable data directory for a plugin.
+func DataDir(pluginName string) (string, error) {
+	if err := manifest.ValidateName(pluginName); err != nil {
+		return "", err
+	}
+
+	if dataHome := os.Getenv("XDG_DATA_HOME"); dataHome != "" {
+		return filepath.Join(dataHome, "lugo", "data", pluginName), nil
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("could not determine user home directory: %w", err)
+	}
+
+	return filepath.Join(home, ".local", "share", "lugo", "data", pluginName), nil
 }
