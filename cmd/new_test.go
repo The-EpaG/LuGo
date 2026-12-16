@@ -39,7 +39,7 @@ func createTemplateRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 
-	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"name":"Lugo-BasePlugin","version":"0.0.2","command":"lbp","description":"template"}`), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"name":"Lugo-BasePlugin","version":"0.0.2","command":"lbp","description":"template","permissions":{"commands":["echo"],"network":true}}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.lua"), []byte("function Create(args)\n  return 0\nend\n"), 0644); err != nil {
@@ -74,6 +74,9 @@ func TestCreatePlugin(t *testing.T) {
 	}
 	if m.Description == "" {
 		t.Fatal("expected a default description")
+	}
+	if m.Permissions != nil {
+		t.Fatalf("expected template permissions not to be copied, got %+v", m.Permissions)
 	}
 
 	if _, err := os.Stat(filepath.Join(target, "main.lua")); err != nil {

@@ -33,6 +33,7 @@ type PluginManifest struct {
 	Version        string          `json:"version"`
 	CommandName    *string         `json:"command"`
 	Description    string          `json:"description,omitempty"`
+	Author         string          `json:"author,omitempty"`
 	Permissions    *Permissions    `json:"permissions,omitempty"`
 	Path           *string         `json:"-"`
 	NewVersion     string          `json:"-"`
