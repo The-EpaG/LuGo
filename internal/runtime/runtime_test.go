@@ -85,7 +85,7 @@ func TestRunErrors(t *testing.T) {
 		mainLua string
 		want    string
 	}{
-		{"missing Create", `local x = 1`, "does not define Create"},
+		{"missing Commands", `local x = 1`, "does not define Commands"},
 		{"Create not function", `Create = 5`, "is not a function"},
 		{"non numeric return", `function Create(args) return "ok" end`, "must return a number or nil"},
 		{"lua runtime error", `function Create(args) error("boom") end`, "boom"},
@@ -298,5 +298,66 @@ end
 	}
 	if string(data) != manifestJSON {
 		t.Fatalf("manifest.json was modified: %q", string(data))
+	}
+}
+
+func TestRunCommandsDispatch(t *testing.T) {
+	dir := writePlugin(t, `
+Commands = {
+	greet = function(args)
+		LugoLog(LogLevels.INFO, "hello " .. args[1] .. " from " .. LugoManifest().command)
+		return 4
+	end,
+	silent = function(args)
+	end,
+}
+`)
+	var out, errOut bytes.Buffer
+	code, err := Run(dir, []string{"greet", "world"}, Options{
+		Out:      &out,
+		Err:      &errOut,
+		Manifest: &ManifestInfo{Command: "demo"},
+	})
+	if err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if code != 4 {
+		t.Fatalf("expected exit code 4, got %d", code)
+	}
+	if !strings.Contains(out.String(), "[INFO] hello world from demo") {
+		t.Fatalf("unexpected output: %q", out.String())
+	}
+
+	code, err = Run(dir, []string{"silent"}, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	if err != nil || code != 0 {
+		t.Fatalf("expected silent command to return 0, got code=%d err=%v", code, err)
+	}
+}
+
+func TestRunCommandsErrors(t *testing.T) {
+	dir := writePlugin(t, `
+Commands = {
+	ok = function(args) return 0 end,
+	bad_return = function(args) return "nope" end,
+	boom = function(args) error("kaboom") end,
+	not_a_function = 42,
+}
+`)
+	opts := Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Manifest: &ManifestInfo{Command: "demo"}}
+
+	if _, err := Run(dir, nil, opts); err == nil || !strings.Contains(err.Error(), "missing command") || !strings.Contains(err.Error(), "lugo demo help") {
+		t.Fatalf("expected missing command error with help hint, got %v", err)
+	}
+	if _, err := Run(dir, []string{"nope"}, opts); err == nil || !strings.Contains(err.Error(), `unknown command "nope"`) || !strings.Contains(err.Error(), "lugo demo help") {
+		t.Fatalf("expected unknown command error with help hint, got %v", err)
+	}
+	if _, err := Run(dir, []string{"not_a_function"}, opts); err == nil || !strings.Contains(err.Error(), `unknown command "not_a_function"`) {
+		t.Fatalf("expected non-function entry to be rejected, got %v", err)
+	}
+	if _, err := Run(dir, []string{"bad_return"}, opts); err == nil || !strings.Contains(err.Error(), "must return a number or nil") {
+		t.Fatalf("expected bad return error, got %v", err)
+	}
+	if _, err := Run(dir, []string{"boom"}, opts); err == nil || !strings.Contains(err.Error(), "kaboom") {
+		t.Fatalf("expected lua error, got %v", err)
 	}
 }

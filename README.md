@@ -127,21 +127,30 @@ Without `--read`/`--write`, a plugin can only see its own source directory (read
 
 ## Writing a plugin
 
-A plugin is a Git repository with `manifest.json` and `main.lua`. `main.lua` must define `Create(args)`:
+A plugin is a Git repository with `manifest.json` and `main.lua`. `main.lua` must define a global `Commands` table mapping subcommand names to functions:
 
 ```lua
-function Create(args)
-    LugoLog(LogLevels.INFO, "Hello from " .. (args[1] or "nowhere"))
-    LugoLog(LogLevels.DEBUG, "Debug details")
-
-    local code, out, err = LugoExec("echo", { "hello" })
-    LugoLog(LogLevels.INFO, "echo exited with " .. code .. ": " .. out)
-
+local function version(args)
+    local info = LugoManifest()
+    LugoLog(LogLevels.INFO, info.name .. " " .. info.version)
     return 0
 end
+
+local function greet(args)
+    local code, out, err = LugoExec("echo", { "hello", args[1] or "world" })
+    LugoLog(LogLevels.INFO, "echo exited with " .. code .. ": " .. out)
+    return 0
+end
+
+Commands = {
+    version = version,
+    greet = greet,
+}
 ```
 
-- `args`: 1-indexed table with the arguments passed after the plugin command.
+When running `lugo <command> ...`, Lugo uses the first argument as the subcommand: `lugo myplugin greet Bob` calls `Commands.greet` with the table `{"Bob"}`. If the subcommand is missing or not present in `Commands`, Lugo exits with an error suggesting `lugo <command> help`; there is no default subcommand. For backwards compatibility a legacy `Create(args)` function is still accepted only when `Commands` is not defined.
+
+- `args`: 1-indexed table with the arguments passed after the subcommand (legacy `Create` receives all arguments).
 - Return value: a number used as the process exit code (`0` = success); `nil` is treated as `0`.
 - `LugoLog(level, message)`: `LogLevels.DEBUG` is printed only with `--debug`; `INFO` and `DEBUG` go to stdout, `ERROR` to stderr.
 - `LogLevels`: `DEBUG`, `INFO`, `ERROR`.
