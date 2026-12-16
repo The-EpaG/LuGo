@@ -12,8 +12,11 @@ type PluginManifest struct {
 	Name        string  `json:"name"`
 	Version     string  `json:"version"`
 	CommandName *string `json:"command"`
-	Path        *string
-	NewVersion  string
+	Description string  `json:"description,omitempty"`
+	Path        *string `json:"-"`
+	NewVersion  string  `json:"-"`
+	Local       bool    `json:"-"`
+	LinkTarget  string  `json:"-"`
 }
 
 const MANIFEST_FILE_NAME = "manifest.json"
@@ -37,6 +40,16 @@ func Read(pluginPath string) (*PluginManifest, error) {
 	return m, nil
 }
 
+func Write(pluginPath string, m *PluginManifest) error {
+	data, err := json.MarshalIndent(m, "", "    ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+
+	return os.WriteFile(filepath.Join(pluginPath, MANIFEST_FILE_NAME), data, 0644)
+}
+
 func Parse(data []byte) (*PluginManifest, error) {
 	var m PluginManifest
 	err := json.Unmarshal(data, &m)
@@ -46,10 +59,16 @@ func Parse(data []byte) (*PluginManifest, error) {
 	return &m, nil
 }
 
-func (m *PluginManifest) Validate() error {
-	name := strings.TrimSpace(m.Name)
+func ValidateName(name string) error {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
-		return fmt.Errorf("invalid plugin name %q", m.Name)
+		return fmt.Errorf("invalid plugin name %q", name)
+	}
+	return nil
+}
+
+func (m *PluginManifest) Validate() error {
+	if err := ValidateName(m.Name); err != nil {
+		return err
 	}
 
 	if strings.TrimSpace(m.Version) == "" {

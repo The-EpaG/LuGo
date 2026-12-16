@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/The-EpaG/Lugo/internal/plugin"
 	"github.com/The-EpaG/Lugo/internal/ui"
@@ -23,7 +24,14 @@ var listCmd = &cobra.Command{
 		}
 		ui.Info("Installed plugins:")
 		for _, p := range plugins {
-			ui.Infof("  - %s (v%s)\n", p.Name, p.Version)
+			line := fmt.Sprintf("  - %s (v%s)", p.Name, p.Version)
+			if p.Description != "" {
+				line += " - " + p.Description
+			}
+			if p.Local {
+				line += fmt.Sprintf(" [local: %s]", p.LinkTarget)
+			}
+			ui.Info(strings.TrimRight(line, " "))
 		}
 		return nil
 	},

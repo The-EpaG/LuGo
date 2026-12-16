@@ -174,6 +174,78 @@ func TestInstallFromBranchRef(t *testing.T) {
 	}
 }
 
+func TestLocalInstallListRunRemove(t *testing.T) {
+	pluginDir := t.TempDir()
+	t.Setenv(plugin.PluginDirEnv, pluginDir)
+
+	src := t.TempDir()
+	writePluginFiles(t, src, "0.1.0", pluginMain("1"))
+
+	if err := plugin.InstallLocal(src); err != nil {
+		t.Fatalf("InstallLocal failed: %v", err)
+	}
+
+	linkPath := filepath.Join(pluginDir, "TestPlugin")
+	info, err := os.Lstat(linkPath)
+	if err != nil {
+		t.Fatalf("expected symlink at %s: %v", linkPath, err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("expected %s to be a symlink", linkPath)
+	}
+
+	linkTarget, err := os.Readlink(linkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linkTarget != src {
+		t.Fatalf("expected link target %q, got %q", src, linkTarget)
+	}
+
+	installed, err := plugin.ListPlugins()
+	if err != nil {
+		t.Fatalf("ListPlugins failed: %v", err)
+	}
+	if len(installed) != 1 {
+		t.Fatalf("expected 1 plugin, got %d", len(installed))
+	}
+	if !installed[0].Local || installed[0].LinkTarget != src {
+		t.Fatalf("expected local plugin with target %q, got %+v", src, installed[0])
+	}
+
+	var out, errOut bytes.Buffer
+	if _, err := luaruntime.Run(*installed[0].Path, []string{"ciao"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "[INFO] v1 ciao ciao") {
+		t.Fatalf("unexpected output before edit: %q", out.String())
+	}
+
+	// Edits to the local source are applied immediately through the symlink.
+	writePluginFiles(t, src, "0.2.0", pluginMain("2"))
+	out.Reset()
+	if _, err := luaruntime.Run(*installed[0].Path, []string{"ciao"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
+		t.Fatalf("Run after edit failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "[INFO] v2 ciao ciao") {
+		t.Fatalf("unexpected output after edit: %q", out.String())
+	}
+
+	if err := plugin.InstallLocal(src); err == nil {
+		t.Fatal("expected duplicate local install to fail")
+	}
+
+	if err := plugin.Remove("TestPlugin"); err != nil {
+		t.Fatalf("Remove failed: %v", err)
+	}
+	if _, err := os.Lstat(linkPath); !os.IsNotExist(err) {
+		t.Fatalf("expected symlink to be removed, got err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(src, "manifest.json")); err != nil {
+		t.Fatalf("expected source files to be preserved: %v", err)
+	}
+}
+
 func TestInstallRejectsInvalidManifest(t *testing.T) {
 	pluginDir := t.TempDir()
 	t.Setenv(plugin.PluginDirEnv, pluginDir)
