@@ -94,9 +94,15 @@ func Run(pluginPath string, args []string, opts Options) (int, error) {
 		return 0, fmt.Errorf("failed to load %s: %w", mainFile, err)
 	}
 
+	commandsVal := L.GetGlobal("Commands")
+	if commandsVal.Type() == lua.LTTable {
+		return callCommand(L, commandsVal.(*lua.LTable), args, info)
+	}
+
+	// Legacy fallback for plugins written before the Commands table existed.
 	createFn := L.GetGlobal("Create")
 	if createFn == lua.LNil {
-		return 0, fmt.Errorf("plugin %s does not define Create(args)", pluginPath)
+		return 0, fmt.Errorf("plugin %s does not define Commands", pluginPath)
 	}
 	if createFn.Type() != lua.LTFunction {
 		return 0, fmt.Errorf("plugin %s: Create is not a function", pluginPath)
@@ -113,14 +119,47 @@ func Run(pluginPath string, args []string, opts Options) (int, error) {
 
 	ret := L.Get(-1)
 	L.Pop(1)
+	return returnCode(ret)
+}
 
+func callCommand(L *lua.LState, commands *lua.LTable, args []string, info *ManifestInfo) (int, error) {
+	pluginCommand := "plugin"
+	if info != nil && info.Command != "" {
+		pluginCommand = info.Command
+	}
+
+	if len(args) == 0 {
+		return 0, fmt.Errorf("missing command; run 'lugo %s help' for available commands", pluginCommand)
+	}
+
+	commandName := args[0]
+	fn := commands.RawGetString(commandName)
+	if fn.Type() != lua.LTFunction {
+		return 0, fmt.Errorf("unknown command %q; run 'lugo %s help' for available commands", commandName, pluginCommand)
+	}
+
+	argTable := L.NewTable()
+	for i, arg := range args[1:] {
+		argTable.RawSetInt(i+1, lua.LString(arg))
+	}
+
+	if err := L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, argTable); err != nil {
+		return 0, fmt.Errorf("plugin error: %w", err)
+	}
+
+	ret := L.Get(-1)
+	L.Pop(1)
+	return returnCode(ret)
+}
+
+func returnCode(ret lua.LValue) (int, error) {
 	switch v := ret.(type) {
 	case *lua.LNilType:
 		return 0, nil
 	case lua.LNumber:
 		return int(v), nil
 	default:
-		return 0, fmt.Errorf("Create must return a number or nil, got %s", ret.Type().String())
+		return 0, fmt.Errorf("command must return a number or nil, got %s", ret.Type().String())
 	}
 }
 

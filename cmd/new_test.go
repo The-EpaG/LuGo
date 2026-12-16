@@ -42,7 +42,7 @@ func createTemplateRepo(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"name":"Lugo-BasePlugin","version":"0.0.2","command":"lbp","description":"template","permissions":{"commands":["echo"],"network":true}}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "main.lua"), []byte("function Create(args)\n  return 0\nend\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.lua"), []byte("Commands = { hello = function(args) return 0 end }\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
