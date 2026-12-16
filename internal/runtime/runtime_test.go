@@ -109,3 +109,152 @@ func TestRunMissingMainFile(t *testing.T) {
 		t.Fatalf("expected load error, got %v", err)
 	}
 }
+
+func TestSafeLibsRestricted(t *testing.T) {
+	dir := writePlugin(t, `
+function Create(args)
+	assert(os.execute == nil, "os.execute should be removed")
+	assert(io.popen == nil, "io.popen should be removed")
+	assert(debug == nil, "debug library should not be loaded")
+	return 0
+end
+`)
+
+	if _, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+}
+
+func TestLugoExecPreApproved(t *testing.T) {
+	dir := writePlugin(t, `
+function Create(args)
+	local code, out, errout = LugoExec("echo", {"hello", "exec"})
+	LugoLog(LogLevels.INFO, "code=" .. code .. " out=" .. out)
+	return 0
+end
+`)
+
+	var out, errOut bytes.Buffer
+	if _, err := Run(dir, nil, Options{Out: &out, Err: &errOut, ApprovedCommands: []string{"echo"}}); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if !strings.Contains(out.String(), "[INFO] code=0 out=hello exec") {
+		t.Fatalf("unexpected output: %q", out.String())
+	}
+}
+
+func TestLugoExecExitCode(t *testing.T) {
+	dir := writePlugin(t, `
+function Create(args)
+	local code = LugoExec("sh", {"-c", "exit 7"})
+	LugoLog(LogLevels.INFO, "code=" .. code)
+	return 0
+end
+`)
+
+	var out bytes.Buffer
+	if _, err := Run(dir, nil, Options{Out: &out, Err: &bytes.Buffer{}, ApprovedCommands: []string{"sh"}}); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if !strings.Contains(out.String(), "[INFO] code=7") {
+		t.Fatalf("unexpected output: %q", out.String())
+	}
+}
+
+func TestLugoExecRequiresApproval(t *testing.T) {
+	dir := writePlugin(t, `function Create(args) LugoExec("echo", {}) return 0 end`)
+
+	_, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	if err == nil || !strings.Contains(err.Error(), "not approved") {
+		t.Fatalf("expected not approved error, got %v", err)
+	}
+}
+
+func TestLugoExecApprovalCallback(t *testing.T) {
+	dir := writePlugin(t, `
+function Create(args)
+	local code, out = LugoExec("echo", {"once"})
+	LugoLog(LogLevels.INFO, "code=" .. code .. " out=" .. out)
+	return 0
+end
+`)
+
+	var calls []string
+	var out bytes.Buffer
+	_, err := Run(dir, nil, Options{
+		Out: &out,
+		Err: &bytes.Buffer{},
+		RequestApproval: func(cmd string, args []string) (bool, bool, error) {
+			calls = append(calls, cmd+" "+strings.Join(args, " "))
+			return true, false, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if len(calls) != 1 || calls[0] != "echo once" {
+		t.Fatalf("unexpected approval calls: %v", calls)
+	}
+	if !strings.Contains(out.String(), "[INFO] code=0 out=once") {
+		t.Fatalf("unexpected output: %q", out.String())
+	}
+
+	calls = nil
+	_, err = Run(dir, nil, Options{
+		Out: &bytes.Buffer{},
+		Err: &bytes.Buffer{},
+		RequestApproval: func(cmd string, args []string) (bool, bool, error) {
+			calls = append(calls, cmd)
+			return false, false, nil
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "was not approved") {
+		t.Fatalf("expected denied error, got %v", err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("expected one approval call, got %v", calls)
+	}
+}
+
+func TestLugoExecAlwaysCachesInRun(t *testing.T) {
+	dir := writePlugin(t, `
+function Create(args)
+	LugoExec("echo", {"a"})
+	LugoExec("echo", {"b"})
+	return 0
+end
+`)
+
+	count := 0
+	alwaysFn := func(string, []string) (bool, bool, error) {
+		count++
+		return true, true, nil
+	}
+	if _, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, RequestApproval: alwaysFn}); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected always approval to be cached, calls=%d", count)
+	}
+
+	count = 0
+	onceFn := func(string, []string) (bool, bool, error) {
+		count++
+		return true, false, nil
+	}
+	if _, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, RequestApproval: onceFn}); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("expected yes-once to prompt twice, calls=%d", count)
+	}
+}
+
+func TestLugoExecInvalidCommand(t *testing.T) {
+	dir := writePlugin(t, `function Create(args) LugoExec("../echo", {}) return 0 end`)
+
+	_, err := Run(dir, nil, Options{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	if err == nil || !strings.Contains(err.Error(), "invalid command name") {
+		t.Fatalf("expected invalid command error, got %v", err)
+	}
+}

@@ -106,6 +106,7 @@ func checkForUpdate(pluginManifest *manifest.PluginManifest) (*manifest.PluginMa
 	}
 
 	pluginManifest.NewVersion = newManifest.Version
+	pluginManifest.RemoteManifest = newManifest
 
 	return pluginManifest, nil
 }

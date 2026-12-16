@@ -10,6 +10,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var upgradeYes bool
+
 var upgradeCmd = &cobra.Command{
 	Use:   "upgrade [plugins...]",
 	Short: "Upgrade installed plugins",
@@ -52,6 +54,17 @@ var upgradeCmd = &cobra.Command{
 			return nil
 		}
 
+		a := newAsker()
+		for i := range upgradablePlugins {
+			p := &upgradablePlugins[i]
+			if p.RemoteManifest == nil {
+				continue
+			}
+			if err := confirmUpgradePermissions(a, upgradeYes, p, p.RemoteManifest); err != nil {
+				return err
+			}
+		}
+
 		ui.Info("Upgrading plugins...")
 		upgradedPlugins, upgradeErrors := gitops.UpgradePlugins(upgradablePlugins)
 		if len(upgradeErrors) > 0 {
@@ -59,6 +72,12 @@ var upgradeCmd = &cobra.Command{
 				ui.Error(err)
 			}
 			return fmt.Errorf("%d errors occurred", len(upgradeErrors))
+		}
+
+		for i := range upgradedPlugins {
+			if err := saveApprovalAfterUpgrade(&upgradedPlugins[i]); err != nil {
+				return fmt.Errorf("could not save approvals after upgrade: %w", err)
+			}
 		}
 
 		if len(upgradedPlugins) > 0 {
@@ -73,5 +92,6 @@ var upgradeCmd = &cobra.Command{
 }
 
 func init() {
+	upgradeCmd.Flags().BoolVar(&upgradeYes, "yes", false, "Approve changed permissions without asking")
 	rootCmd.AddCommand(upgradeCmd)
 }

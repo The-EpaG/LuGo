@@ -25,83 +25,102 @@ func GetPluginManifest(pluginName string) (*manifest.PluginManifest, error) {
 	return nil, nil
 }
 
-func Install(repoURL, ref string) error {
+// Install clones and installs a plugin repository. onManifest, when not nil,
+// is called after reading the manifest and before moving the plugin into place;
+// returning an error aborts the installation.
+func Install(repoURL, ref string, onManifest func(*manifest.PluginManifest) error) (*manifest.PluginManifest, error) {
 	pluginDir, err := PluginDir()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := os.MkdirAll(pluginDir, 0755); err != nil {
-		return fmt.Errorf("could not create plugin directory %q: %w", pluginDir, err)
+		return nil, fmt.Errorf("could not create plugin directory %q: %w", pluginDir, err)
 	}
 
 	tempPluginPath, err := gitops.Clone(repoURL, ref, pluginDir)
 	if err != nil {
-		return fmt.Errorf("could not clone repository: %w", err)
+		return nil, fmt.Errorf("could not clone repository: %w", err)
 	}
 	defer os.RemoveAll(tempPluginPath)
 
 	pluginManifest, err := manifest.Read(tempPluginPath)
 	if err != nil {
-		return fmt.Errorf("failed to read plugin manifest: %w", err)
+		return nil, fmt.Errorf("failed to read plugin manifest: %w", err)
 	}
 
 	if existingPlugin, err := GetPluginManifest(pluginManifest.Name); err != nil {
-		return fmt.Errorf("could not check installed plugins: %w", err)
+		return nil, fmt.Errorf("could not check installed plugins: %w", err)
 	} else if existingPlugin != nil {
-		return fmt.Errorf("plugin %q is already installed", existingPlugin.Name)
+		return nil, fmt.Errorf("plugin %q is already installed", existingPlugin.Name)
+	}
+
+	if onManifest != nil {
+		if err := onManifest(pluginManifest); err != nil {
+			return nil, err
+		}
 	}
 
 	pluginPath := filepath.Join(pluginDir, pluginManifest.Name)
 	if err := os.Rename(tempPluginPath, pluginPath); err != nil {
-		return fmt.Errorf("failed to move plugin to destination: %w", err)
+		return nil, fmt.Errorf("failed to move plugin to destination: %w", err)
 	}
 
 	ui.Infof("Plugin %q successfully installed in %s\n", pluginManifest.Name, pluginPath)
-	return nil
+	return pluginManifest, nil
 }
 
-func InstallLocal(pluginPath string) error {
+// InstallLocal creates a symlink in the plugin directory pointing to a local
+// plugin directory, for development only.
+func InstallLocal(pluginPath string, onManifest func(*manifest.PluginManifest) error) (*manifest.PluginManifest, error) {
 	absPath, err := filepath.Abs(pluginPath)
 	if err != nil {
-		return fmt.Errorf("could not resolve plugin path %q: %w", pluginPath, err)
+		return nil, fmt.Errorf("could not resolve plugin path %q: %w", pluginPath, err)
 	}
 
 	realPath, err := filepath.EvalSymlinks(absPath)
 	if err != nil {
-		return fmt.Errorf("could not resolve plugin path %q: %w", pluginPath, err)
+		return nil, fmt.Errorf("could not resolve plugin path %q: %w", pluginPath, err)
 	}
 
 	pluginManifest, err := manifest.Read(realPath)
 	if err != nil {
-		return fmt.Errorf("failed to read plugin manifest: %w", err)
+		return nil, fmt.Errorf("failed to read plugin manifest: %w", err)
 	}
 
 	if existingPlugin, err := GetPluginManifest(pluginManifest.Name); err != nil {
-		return fmt.Errorf("could not check installed plugins: %w", err)
+		return nil, fmt.Errorf("could not check installed plugins: %w", err)
 	} else if existingPlugin != nil {
-		return fmt.Errorf("plugin %q is already installed", existingPlugin.Name)
+		return nil, fmt.Errorf("plugin %q is already installed", existingPlugin.Name)
+	}
+
+	if onManifest != nil {
+		if err := onManifest(pluginManifest); err != nil {
+			return nil, err
+		}
 	}
 
 	pluginDir, err := PluginDir()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := os.MkdirAll(pluginDir, 0755); err != nil {
-		return fmt.Errorf("could not create plugin directory %q: %w", pluginDir, err)
+		return nil, fmt.Errorf("could not create plugin directory %q: %w", pluginDir, err)
 	}
 
 	linkPath := filepath.Join(pluginDir, pluginManifest.Name)
 	if err := os.Symlink(realPath, linkPath); err != nil {
-		return fmt.Errorf("failed to create symlink %q: %w", linkPath, err)
+		return nil, fmt.Errorf("failed to create symlink %q: %w", linkPath, err)
 	}
 
 	ui.Warnf("Plugin %q installed in local development mode from %s: for development only, not recommended for normal use.", pluginManifest.Name, realPath)
-	return nil
+	return pluginManifest, nil
 }
 
-func Remove(pluginName string) error {
+// Remove uninstalls a plugin. Local plugins only lose their symlink, never the
+// source directory. The plugin data directory is removed unless keepData is true.
+func Remove(pluginName string, keepData bool) error {
 	pluginManifest, err := GetPluginManifest(pluginName)
 	if err != nil {
 		return fmt.Errorf("could not check installed plugins: %w", err)
@@ -109,14 +128,25 @@ func Remove(pluginName string) error {
 	if pluginManifest == nil {
 		return fmt.Errorf("plugin %q is not installed", pluginName)
 	}
+
 	if pluginManifest.Local {
 		if err := os.Remove(*pluginManifest.Path); err != nil {
 			return fmt.Errorf("failed to remove plugin link %q: %w", *pluginManifest.Path, err)
 		}
-		return nil
+	} else {
+		if err := os.RemoveAll(*pluginManifest.Path); err != nil {
+			return fmt.Errorf("failed to remove plugin directory %q: %w", *pluginManifest.Path, err)
+		}
 	}
-	if err := os.RemoveAll(*pluginManifest.Path); err != nil {
-		return fmt.Errorf("failed to remove plugin directory %q: %w", *pluginManifest.Path, err)
+
+	if !keepData {
+		dataDir, err := DataDir(pluginManifest.Name)
+		if err != nil {
+			return err
+		}
+		if err := os.RemoveAll(dataDir); err != nil {
+			return fmt.Errorf("failed to remove plugin data directory %q: %w", dataDir, err)
+		}
 	}
 
 	return nil

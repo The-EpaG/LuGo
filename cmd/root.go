@@ -1,14 +1,22 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
+	"github.com/The-EpaG/Lugo/internal/sandbox"
 	"github.com/The-EpaG/Lugo/internal/ui"
 	"github.com/spf13/cobra"
 )
 
-var debugFlag bool
+type runOptions struct {
+	Debug     bool
+	Read      []string
+	Write     []string
+	Net       bool
+	NoSandbox bool
+}
 
 var rootCmd = &cobra.Command{
 	Use:   "lugo",
@@ -27,19 +35,59 @@ func isInternalCommand(name string) bool {
 	return false
 }
 
-func Execute() {
-	args := os.Args[1:]
-	filtered := make([]string, 0, len(args))
-	for _, arg := range args {
-		if arg == "--debug" {
-			debugFlag = true
-			continue
+func parseLeadingOptions(args []string) (runOptions, []string, error) {
+	var opts runOptions
+	i := 0
+	for i < len(args) {
+		arg := args[i]
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			break
 		}
-		filtered = append(filtered, arg)
+		switch {
+		case arg == "--debug":
+			opts.Debug = true
+			i++
+		case arg == "--net":
+			opts.Net = true
+			i++
+		case arg == "--no-sandbox":
+			opts.NoSandbox = true
+			i++
+		case arg == "--read":
+			if i+1 >= len(args) {
+				return opts, nil, fmt.Errorf("--read requires a directory argument")
+			}
+			opts.Read = append(opts.Read, args[i+1])
+			i += 2
+		case strings.HasPrefix(arg, "--read="):
+			opts.Read = append(opts.Read, strings.TrimPrefix(arg, "--read="))
+			i++
+		case arg == "--write":
+			if i+1 >= len(args) {
+				return opts, nil, fmt.Errorf("--write requires a directory argument")
+			}
+			opts.Write = append(opts.Write, args[i+1])
+			i += 2
+		case strings.HasPrefix(arg, "--write="):
+			opts.Write = append(opts.Write, strings.TrimPrefix(arg, "--write="))
+			i++
+		default:
+			return opts, args[i:], nil
+		}
 	}
 
-	if len(filtered) > 0 && !strings.HasPrefix(filtered[0], "-") && !isInternalCommand(filtered[0]) {
-		code, err := runPluginCommand(filtered[0], filtered[1:], debugFlag)
+	return opts, args[i:], nil
+}
+
+func Execute() {
+	opts, rest, err := parseLeadingOptions(os.Args[1:])
+	if err != nil {
+		ui.Error(err)
+		os.Exit(1)
+	}
+
+	if len(rest) > 0 && rest[0] == sandbox.ChildCommand {
+		code, err := runExecChild(rest[1:])
 		if err != nil {
 			ui.Error(err)
 			os.Exit(1)
@@ -50,7 +98,19 @@ func Execute() {
 		return
 	}
 
-	rootCmd.SetArgs(filtered)
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") && !isInternalCommand(rest[0]) {
+		code, err := runPluginCommand(rest[0], rest[1:], opts)
+		if err != nil {
+			ui.Error(err)
+			os.Exit(1)
+		}
+		if code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
+
+	rootCmd.SetArgs(rest)
 	if err := rootCmd.Execute(); err != nil {
 		ui.Error(err)
 		os.Exit(1)

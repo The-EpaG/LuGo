@@ -58,7 +58,14 @@ end
 `
 }
 
+func setupXDG(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+}
+
 func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
+	setupXDG(t)
 	pluginDir := t.TempDir()
 	t.Setenv(plugin.PluginDirEnv, pluginDir)
 
@@ -66,7 +73,7 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 	writePluginFiles(t, src, "0.1.0", pluginMain("0.1.0"))
 	initRepo(t, src)
 
-	if err := plugin.Install(src, ""); err != nil {
+	if _, err := plugin.Install(src, "", nil); err != nil {
 		t.Fatalf("Install failed: %v", err)
 	}
 
@@ -135,7 +142,7 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 		t.Fatalf("expected no updates, got plugins=%+v errors=%v", upgradable, checkErrors)
 	}
 
-	if err := plugin.Remove("TestPlugin"); err != nil {
+	if err := plugin.Remove("TestPlugin", false); err != nil {
 		t.Fatalf("Remove failed: %v", err)
 	}
 	installed, err = plugin.ListPlugins()
@@ -148,6 +155,7 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 }
 
 func TestInstallFromBranchRef(t *testing.T) {
+	setupXDG(t)
 	pluginDir := t.TempDir()
 	t.Setenv(plugin.PluginDirEnv, pluginDir)
 
@@ -161,7 +169,7 @@ func TestInstallFromBranchRef(t *testing.T) {
 	runGit(t, src, "commit", "-m", "dev version")
 	runGit(t, src, "checkout", "main")
 
-	if err := plugin.Install(src, "dev"); err != nil {
+	if _, err := plugin.Install(src, "dev", nil); err != nil {
 		t.Fatalf("Install with branch ref failed: %v", err)
 	}
 
@@ -175,13 +183,14 @@ func TestInstallFromBranchRef(t *testing.T) {
 }
 
 func TestLocalInstallListRunRemove(t *testing.T) {
+	setupXDG(t)
 	pluginDir := t.TempDir()
 	t.Setenv(plugin.PluginDirEnv, pluginDir)
 
 	src := t.TempDir()
 	writePluginFiles(t, src, "0.1.0", pluginMain("1"))
 
-	if err := plugin.InstallLocal(src); err != nil {
+	if _, err := plugin.InstallLocal(src, nil); err != nil {
 		t.Fatalf("InstallLocal failed: %v", err)
 	}
 
@@ -231,11 +240,11 @@ func TestLocalInstallListRunRemove(t *testing.T) {
 		t.Fatalf("unexpected output after edit: %q", out.String())
 	}
 
-	if err := plugin.InstallLocal(src); err == nil {
+	if _, err := plugin.InstallLocal(src, nil); err == nil {
 		t.Fatal("expected duplicate local install to fail")
 	}
 
-	if err := plugin.Remove("TestPlugin"); err != nil {
+	if err := plugin.Remove("TestPlugin", false); err != nil {
 		t.Fatalf("Remove failed: %v", err)
 	}
 	if _, err := os.Lstat(linkPath); !os.IsNotExist(err) {
@@ -247,6 +256,7 @@ func TestLocalInstallListRunRemove(t *testing.T) {
 }
 
 func TestInstallRejectsInvalidManifest(t *testing.T) {
+	setupXDG(t)
 	pluginDir := t.TempDir()
 	t.Setenv(plugin.PluginDirEnv, pluginDir)
 
@@ -259,7 +269,7 @@ func TestInstallRejectsInvalidManifest(t *testing.T) {
 	}
 	initRepo(t, src)
 
-	if err := plugin.Install(src, ""); err == nil {
+	if _, err := plugin.Install(src, "", nil); err == nil {
 		t.Fatal("expected Install to reject invalid manifest")
 	}
 
@@ -269,5 +279,49 @@ func TestInstallRejectsInvalidManifest(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("expected plugin dir to stay clean, found %d entries", len(entries))
+	}
+}
+
+func TestRemoveKeepsOrDeletesDataDir(t *testing.T) {
+	setupXDG(t)
+	pluginDir := t.TempDir()
+	t.Setenv(plugin.PluginDirEnv, pluginDir)
+
+	src := t.TempDir()
+	writePluginFiles(t, src, "0.1.0", pluginMain("1"))
+
+	if _, err := plugin.InstallLocal(src, nil); err != nil {
+		t.Fatalf("InstallLocal failed: %v", err)
+	}
+	dataDir, err := plugin.DataDir("TestPlugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dataDir, "state.txt")
+	if err := os.WriteFile(marker, []byte("keep me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := plugin.Remove("TestPlugin", true); err != nil {
+		t.Fatalf("Remove with keepData failed: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("expected data dir to be kept: %v", err)
+	}
+
+	if _, err := plugin.InstallLocal(src, nil); err != nil {
+		t.Fatalf("InstallLocal failed: %v", err)
+	}
+	if err := plugin.Remove("TestPlugin", false); err != nil {
+		t.Fatalf("Remove failed: %v", err)
+	}
+	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+		t.Fatalf("expected data dir to be removed, got err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(src, "manifest.json")); err != nil {
+		t.Fatalf("expected source files to be preserved: %v", err)
 	}
 }
