@@ -1,0 +1,201 @@
+package plugin_test
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/The-EpaG/Lugo/internal/gitops"
+	"github.com/The-EpaG/Lugo/internal/plugin"
+	luaruntime "github.com/The-EpaG/Lugo/internal/runtime"
+)
+
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Test",
+		"GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=Test",
+		"GIT_COMMITTER_EMAIL=test@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+func writePluginFiles(t *testing.T, dir, version, luaBody string) {
+	t.Helper()
+	manifest := `{"name":"TestPlugin","version":"` + version + `","command":"tp"}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.lua"), []byte(luaBody), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func initRepo(t *testing.T, dir string) {
+	t.Helper()
+	runGit(t, dir, "init", "-b", "main")
+	runGit(t, dir, "config", "user.name", "Test")
+	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-m", "plugin commit")
+}
+
+func pluginMain(version string) string {
+	return `
+function Create(args)
+	LugoLog(LogLevels.INFO, "v` + version + ` ciao " .. tostring(args[1]))
+	return 0
+end
+`
+}
+
+func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
+	pluginDir := t.TempDir()
+	t.Setenv(plugin.PluginDirEnv, pluginDir)
+
+	src := t.TempDir()
+	writePluginFiles(t, src, "0.1.0", pluginMain("0.1.0"))
+	initRepo(t, src)
+
+	if err := plugin.Install(src, ""); err != nil {
+		t.Fatalf("Install failed: %v", err)
+	}
+
+	installed, err := plugin.ListPlugins()
+	if err != nil {
+		t.Fatalf("ListPlugins failed: %v", err)
+	}
+	if len(installed) != 1 {
+		t.Fatalf("expected 1 plugin, got %d", len(installed))
+	}
+	if installed[0].Name != "TestPlugin" || installed[0].Version != "0.1.0" || installed[0].Command() != "tp" {
+		t.Fatalf("unexpected installed plugin: %+v", installed[0])
+	}
+	if installed[0].Path == nil {
+		t.Fatal("installed plugin has nil Path")
+	}
+
+	var out, errOut bytes.Buffer
+	code, err := luaruntime.Run(*installed[0].Path, []string{"mondo"}, luaruntime.Options{Out: &out, Err: &errOut})
+	if err != nil || code != 0 {
+		t.Fatalf("Run failed: code=%d err=%v", code, err)
+	}
+	if !strings.Contains(out.String(), "[INFO] v0.1.0 ciao mondo") {
+		t.Fatalf("unexpected plugin output: %q", out.String())
+	}
+
+	// Publish a new version in the source repository.
+	writePluginFiles(t, src, "0.2.0", pluginMain("0.2.0"))
+	runGit(t, src, "add", "-A")
+	runGit(t, src, "commit", "-m", "bump to 0.2.0")
+
+	upgradable, checkErrors := gitops.CheckForUpdates(installed)
+	if len(checkErrors) > 0 {
+		t.Fatalf("CheckForUpdates returned errors: %v", checkErrors)
+	}
+	if len(upgradable) != 1 || upgradable[0].NewVersion != "0.2.0" {
+		t.Fatalf("expected 1 upgradable plugin at 0.2.0, got %+v", upgradable)
+	}
+
+	upgraded, upgradeErrors := gitops.UpgradePlugins(upgradable)
+	if len(upgradeErrors) > 0 {
+		t.Fatalf("UpgradePlugins returned errors: %v", upgradeErrors)
+	}
+	if len(upgraded) != 1 || upgraded[0].Version != "0.2.0" {
+		t.Fatalf("expected plugin upgraded to 0.2.0, got %+v", upgraded)
+	}
+
+	installed, err = plugin.ListPlugins()
+	if err != nil {
+		t.Fatalf("ListPlugins failed after upgrade: %v", err)
+	}
+	if len(installed) != 1 || installed[0].Version != "0.2.0" {
+		t.Fatalf("expected installed version 0.2.0, got %+v", installed)
+	}
+
+	out.Reset()
+	if _, err := luaruntime.Run(*installed[0].Path, []string{"di nuovo"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
+		t.Fatalf("Run after upgrade failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "[INFO] v0.2.0 ciao di nuovo") {
+		t.Fatalf("unexpected plugin output after upgrade: %q", out.String())
+	}
+
+	upgradable, checkErrors = gitops.CheckForUpdates(installed)
+	if len(checkErrors) > 0 || len(upgradable) != 0 {
+		t.Fatalf("expected no updates, got plugins=%+v errors=%v", upgradable, checkErrors)
+	}
+
+	if err := plugin.Remove("TestPlugin"); err != nil {
+		t.Fatalf("Remove failed: %v", err)
+	}
+	installed, err = plugin.ListPlugins()
+	if err != nil {
+		t.Fatalf("ListPlugins failed after remove: %v", err)
+	}
+	if len(installed) != 0 {
+		t.Fatalf("expected no plugins after remove, got %+v", installed)
+	}
+}
+
+func TestInstallFromBranchRef(t *testing.T) {
+	pluginDir := t.TempDir()
+	t.Setenv(plugin.PluginDirEnv, pluginDir)
+
+	src := t.TempDir()
+	writePluginFiles(t, src, "0.1.0", pluginMain("0.1.0"))
+	initRepo(t, src)
+
+	runGit(t, src, "checkout", "-b", "dev")
+	writePluginFiles(t, src, "0.9.0", pluginMain("0.9.0"))
+	runGit(t, src, "add", "-A")
+	runGit(t, src, "commit", "-m", "dev version")
+	runGit(t, src, "checkout", "main")
+
+	if err := plugin.Install(src, "dev"); err != nil {
+		t.Fatalf("Install with branch ref failed: %v", err)
+	}
+
+	installed, err := plugin.ListPlugins()
+	if err != nil {
+		t.Fatalf("ListPlugins failed: %v", err)
+	}
+	if len(installed) != 1 || installed[0].Version != "0.9.0" {
+		t.Fatalf("expected version 0.9.0 from dev branch, got %+v", installed)
+	}
+}
+
+func TestInstallRejectsInvalidManifest(t *testing.T) {
+	pluginDir := t.TempDir()
+	t.Setenv(plugin.PluginDirEnv, pluginDir)
+
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "manifest.json"), []byte(`{"name":"../evil","version":"1.0.0"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "main.lua"), []byte(`function Create(args) return 0 end`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	initRepo(t, src)
+
+	if err := plugin.Install(src, ""); err == nil {
+		t.Fatal("expected Install to reject invalid manifest")
+	}
+
+	entries, err := os.ReadDir(pluginDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected plugin dir to stay clean, found %d entries", len(entries))
+	}
+}
