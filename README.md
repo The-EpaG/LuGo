@@ -148,9 +148,9 @@ Commands = {
 }
 ```
 
-When running `lugo <command> ...`, Lugo uses the first argument as the subcommand: `lugo myplugin greet Bob` calls `Commands.greet` with the table `{"Bob"}`. If the subcommand is missing or not present in `Commands`, Lugo exits with an error suggesting `lugo <command> help`; there is no default subcommand. For backwards compatibility a legacy `Create(args)` function is still accepted only when `Commands` is not defined.
+When running `lugo <command> ...`, Lugo uses the first argument as the subcommand: `lugo myplugin greet Bob` calls `Commands.greet` with the table `{"Bob"}`. If the subcommand is missing or not present in `Commands`, Lugo exits with an error suggesting `lugo <command> help`; there is no default subcommand.
 
-- `args`: 1-indexed table with the arguments passed after the subcommand (legacy `Create` receives all arguments).
+- `args`: 1-indexed table with the arguments passed after the subcommand.
 - Return value: a number used as the process exit code (`0` = success); `nil` is treated as `0`.
 - `LugoLog(level, message)`: `LogLevels.DEBUG` is printed only with `--debug`; `INFO` and `DEBUG` go to stdout, `ERROR` to stderr.
 - `LogLevels`: `DEBUG`, `INFO`, `ERROR`.

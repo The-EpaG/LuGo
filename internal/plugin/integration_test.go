@@ -52,10 +52,12 @@ func initRepo(t *testing.T, dir string) {
 
 func pluginMain(version string) string {
 	return `
-function Create(args)
-	LugoLog(LogLevels.INFO, "v` + version + ` ciao " .. tostring(args[1]))
-	return 0
-end
+Commands = {
+	greet = function(args)
+		LugoLog(LogLevels.INFO, "v` + version + ` ciao " .. tostring(args[1]))
+		return 0
+	end,
+}
 `
 }
 
@@ -94,7 +96,7 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	code, err := luaruntime.Run(*installed[0].Path, []string{"mondo"}, luaruntime.Options{Out: &out, Err: &errOut})
+	code, err := luaruntime.Run(*installed[0].Path, []string{"greet", "mondo"}, luaruntime.Options{Out: &out, Err: &errOut})
 	if err != nil || code != 0 {
 		t.Fatalf("Run failed: code=%d err=%v", code, err)
 	}
@@ -136,7 +138,7 @@ func TestInstallRunUpdateUpgradeRemove(t *testing.T) {
 	}
 
 	out.Reset()
-	if _, err := luaruntime.Run(*installed[0].Path, []string{"di nuovo"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
+	if _, err := luaruntime.Run(*installed[0].Path, []string{"greet", "di nuovo"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
 		t.Fatalf("Run after upgrade failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "[INFO] v0.2.0 ciao di nuovo") {
@@ -265,7 +267,7 @@ func TestLocalInstallListRunRemove(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	if _, err := luaruntime.Run(*installed[0].Path, []string{"ciao"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
+	if _, err := luaruntime.Run(*installed[0].Path, []string{"greet", "ciao"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
 		t.Fatalf("Run failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "[INFO] v1 ciao ciao") {
@@ -275,7 +277,7 @@ func TestLocalInstallListRunRemove(t *testing.T) {
 	// Edits to the local source are applied immediately through the symlink.
 	writePluginFiles(t, src, "0.2.0", pluginMain("2"))
 	out.Reset()
-	if _, err := luaruntime.Run(*installed[0].Path, []string{"ciao"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
+	if _, err := luaruntime.Run(*installed[0].Path, []string{"greet", "ciao"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
 		t.Fatalf("Run after edit failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "[INFO] v2 ciao ciao") {
@@ -306,7 +308,7 @@ func TestInstallRejectsInvalidManifest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "manifest.json"), []byte(`{"name":"../evil","version":"1.0.0"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(src, "main.lua"), []byte(`function Create(args) return 0 end`), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "main.lua"), []byte(`Commands = { x = function(args) return 0 end }`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	initRepo(t, src)
@@ -411,7 +413,7 @@ func TestUpgradeRollbackOnManifestMismatch(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	if _, err := luaruntime.Run(*installed[0].Path, []string{"rollback"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
+	if _, err := luaruntime.Run(*installed[0].Path, []string{"greet", "rollback"}, luaruntime.Options{Out: &out, Err: &errOut}); err != nil {
 		t.Fatalf("Run after rollback failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "[INFO] v0.1.0 ciao rollback") {
