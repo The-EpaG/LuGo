@@ -5,12 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/go-git/go-git/v5/plumbing/transport/ssh"
+	"github.com/go-git/go-git/v5/storage/memory"
 )
 
 var scpLikeURL = regexp.MustCompile(`^[^/@:]+@[^/:]+:.+$`)
@@ -44,6 +47,130 @@ func authForURL(repoURL string) (transport.AuthMethod, error) {
 	}
 
 	return *auth, nil
+}
+
+// ListRemoteTags returns the sorted tag names available on the remote repository.
+func ListRemoteTags(repoURL string) ([]string, error) {
+	auth, err := authForURL(repoURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get authentication: %w", err)
+	}
+
+	remote := git.NewRemote(memory.NewStorage(), &config.RemoteConfig{
+		Name: "origin",
+		URLs: []string{repoURL},
+	})
+	refs, err := remote.List(&git.ListOptions{Auth: auth})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list remote refs: %w", err)
+	}
+
+	var tags []string
+	for _, ref := range refs {
+		name := ref.Name().String()
+		if strings.HasPrefix(name, "refs/tags/") && !strings.HasSuffix(name, "^{}") {
+			tags = append(tags, strings.TrimPrefix(name, "refs/tags/"))
+		}
+	}
+	sort.Strings(tags)
+	return tags, nil
+}
+
+// CloneTag clones a repository at exactly the given tag.
+func CloneTag(repoURL, tag, parentDir string) (string, error) {
+	if strings.TrimSpace(tag) == "" {
+		return "", fmt.Errorf("a tag is required")
+	}
+
+	auth, err := authForURL(repoURL)
+	if err != nil {
+		return "", fmt.Errorf("failed to get authentication: %w", err)
+	}
+
+	tempDirNamePattern := strings.TrimSuffix(filepath.Base(repoURL), ".git")
+	tempPluginPath, err := os.MkdirTemp(parentDir, ".lugo-tmp-"+tempDirNamePattern+"-*")
+	if err != nil {
+		return "", fmt.Errorf("could not create temporary directory: %w", err)
+	}
+
+	_, err = git.PlainClone(tempPluginPath, false, &git.CloneOptions{
+		Auth:          auth,
+		URL:           repoURL,
+		ReferenceName: plumbing.NewTagReferenceName(tag),
+		Depth:         1,
+	})
+	if err != nil {
+		os.RemoveAll(tempPluginPath)
+		return "", fmt.Errorf("failed to clone tag %q: %w", tag, err)
+	}
+
+	return tempPluginPath, nil
+}
+
+// CheckoutTag fetches tags from origin and checks out the given tag in the
+// working tree of an existing repository.
+func CheckoutTag(repoPath, tag string) error {
+	r, err := git.PlainOpen(repoPath)
+	if err != nil {
+		return fmt.Errorf("error opening repository at %q: %w", repoPath, err)
+	}
+
+	remote, err := r.Remote("origin")
+	if err != nil {
+		return fmt.Errorf("error getting remote 'origin': %w", err)
+	}
+	remoteURLs := remote.Config().URLs
+	if len(remoteURLs) == 0 {
+		return fmt.Errorf("remote 'origin' has no URL configured")
+	}
+	auth, err := authForURL(remoteURLs[0])
+	if err != nil {
+		return fmt.Errorf("failed to get authentication: %w", err)
+	}
+
+	if err := remote.Fetch(&git.FetchOptions{
+		Auth:  auth,
+		Force: true,
+		Tags:  git.AllTags,
+	}); err != nil && err != git.NoErrAlreadyUpToDate {
+		return fmt.Errorf("error fetching tags: %w", err)
+	}
+
+	commitHash, err := resolveTagCommit(r, tag)
+	if err != nil {
+		return err
+	}
+
+	w, err := r.Worktree()
+	if err != nil {
+		return fmt.Errorf("error getting worktree: %w", err)
+	}
+	if err := w.Checkout(&git.CheckoutOptions{Hash: commitHash, Force: true}); err != nil {
+		return fmt.Errorf("error checking out tag %q: %w", tag, err)
+	}
+
+	return nil
+}
+
+func resolveTagCommit(r *git.Repository, tag string) (plumbing.Hash, error) {
+	ref, err := r.Tag(tag)
+	if err != nil {
+		return plumbing.ZeroHash, fmt.Errorf("tag %q not found: %w", tag, err)
+	}
+
+	hash := ref.Hash()
+	for i := 0; i < 5; i++ {
+		tagObj, err := r.TagObject(hash)
+		if err == plumbing.ErrObjectNotFound {
+			return hash, nil
+		}
+		if err != nil {
+			return plumbing.ZeroHash, fmt.Errorf("error reading tag %q: %w", tag, err)
+		}
+		hash = tagObj.Target
+	}
+
+	return plumbing.ZeroHash, fmt.Errorf("tag %q is nested too deeply", tag)
 }
 
 func candidateRefs(ref string) []plumbing.ReferenceName {

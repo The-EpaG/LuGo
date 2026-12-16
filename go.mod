@@ -6,6 +6,7 @@ require (
 	github.com/go-git/go-git/v5 v5.16.3
 	github.com/spf13/cobra v1.10.1
 	github.com/yuin/gopher-lua v1.1.2
+	golang.org/x/mod v0.24.0
 	golang.org/x/term v0.31.0
 )
 

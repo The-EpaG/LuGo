@@ -36,6 +36,7 @@ type PluginManifest struct {
 	Permissions    *Permissions    `json:"permissions,omitempty"`
 	Path           *string         `json:"-"`
 	NewVersion     string          `json:"-"`
+	NewTag         string          `json:"-"`
 	RemoteManifest *PluginManifest `json:"-"`
 	Local          bool            `json:"-"`
 	LinkTarget     string          `json:"-"`

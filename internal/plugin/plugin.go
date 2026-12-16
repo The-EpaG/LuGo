@@ -9,6 +9,7 @@ import (
 	"github.com/The-EpaG/Lugo/internal/gitops"
 	"github.com/The-EpaG/Lugo/internal/manifest"
 	"github.com/The-EpaG/Lugo/internal/ui"
+	"github.com/The-EpaG/Lugo/internal/version"
 )
 
 func GetPluginManifest(pluginName string) (*manifest.PluginManifest, error) {
@@ -25,10 +26,11 @@ func GetPluginManifest(pluginName string) (*manifest.PluginManifest, error) {
 	return nil, nil
 }
 
-// Install clones and installs a plugin repository. onManifest, when not nil,
-// is called after reading the manifest and before moving the plugin into place;
+// Install clones and installs a plugin repository at the given tag. The
+// manifest version must match the tag version. onManifest, when not nil, is
+// called after reading the manifest and before moving the plugin into place;
 // returning an error aborts the installation.
-func Install(repoURL, ref string, onManifest func(*manifest.PluginManifest) error) (*manifest.PluginManifest, error) {
+func Install(repoURL, tag string, onManifest func(*manifest.PluginManifest) error) (*manifest.PluginManifest, error) {
 	pluginDir, err := PluginDir()
 	if err != nil {
 		return nil, err
@@ -38,7 +40,7 @@ func Install(repoURL, ref string, onManifest func(*manifest.PluginManifest) erro
 		return nil, fmt.Errorf("could not create plugin directory %q: %w", pluginDir, err)
 	}
 
-	tempPluginPath, err := gitops.Clone(repoURL, ref, pluginDir)
+	tempPluginPath, err := gitops.CloneTag(repoURL, tag, pluginDir)
 	if err != nil {
 		return nil, fmt.Errorf("could not clone repository: %w", err)
 	}
@@ -47,6 +49,10 @@ func Install(repoURL, ref string, onManifest func(*manifest.PluginManifest) erro
 	pluginManifest, err := manifest.Read(tempPluginPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read plugin manifest: %w", err)
+	}
+
+	if !version.ManifestVersionMatches(tag, pluginManifest.Version) {
+		return nil, fmt.Errorf("manifest version %q does not match tag %q", pluginManifest.Version, tag)
 	}
 
 	if existingPlugin, err := GetPluginManifest(pluginManifest.Name); err != nil {

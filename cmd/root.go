@@ -3,12 +3,31 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"github.com/The-EpaG/Lugo/internal/sandbox"
 	"github.com/The-EpaG/Lugo/internal/ui"
 	"github.com/spf13/cobra"
 )
+
+// appVersion can be overridden at build time with:
+// -ldflags "-X github.com/The-EpaG/Lugo/cmd.appVersion=1.2.3"
+var appVersion = "dev"
+
+func buildVersion() string {
+	if appVersion != "" && appVersion != "dev" {
+		return appVersion
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return appVersion
+}
+
+func init() {
+	rootCmd.Version = buildVersion()
+}
 
 type runOptions struct {
 	Debug     bool

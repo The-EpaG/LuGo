@@ -10,6 +10,14 @@ import (
 	"github.com/The-EpaG/Lugo/internal/manifest"
 )
 
+func setGitIdentity(t *testing.T) {
+	t.Helper()
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.com")
+}
+
 func runGitCmd(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -45,6 +53,7 @@ func createTemplateRepo(t *testing.T) string {
 }
 
 func TestCreatePlugin(t *testing.T) {
+	setGitIdentity(t)
 	template := createTemplateRepo(t)
 	parent := t.TempDir()
 
@@ -89,6 +98,7 @@ func TestCreatePlugin(t *testing.T) {
 }
 
 func TestCreatePluginRejectsInvalidName(t *testing.T) {
+	setGitIdentity(t)
 	template := createTemplateRepo(t)
 	if _, err := createPlugin("../evil", t.TempDir(), template); err == nil {
 		t.Fatal("expected invalid name to be rejected")
@@ -96,6 +106,7 @@ func TestCreatePluginRejectsInvalidName(t *testing.T) {
 }
 
 func TestCreatePluginRejectsNonEmptyDestination(t *testing.T) {
+	setGitIdentity(t)
 	template := createTemplateRepo(t)
 	parent := t.TempDir()
 	existing := filepath.Join(parent, "mio-plugin")
@@ -112,6 +123,7 @@ func TestCreatePluginRejectsNonEmptyDestination(t *testing.T) {
 }
 
 func TestCreatePluginAcceptsEmptyDestination(t *testing.T) {
+	setGitIdentity(t)
 	template := createTemplateRepo(t)
 	parent := t.TempDir()
 	existing := filepath.Join(parent, "mio-plugin")

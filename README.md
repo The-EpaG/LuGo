@@ -1,12 +1,33 @@
 # Lugo
 
-Lugo is a lightweight CLI tool written in Go that runs plugins written in Lua. Simple, fast, and extensible — Lugo lets you plug custom logic into your workflows using Lua’s flexibility and Go’s performance.
+Lugo is a lightweight CLI tool written in Go that installs and runs plugins written in Lua inside a bubblewrap sandbox. Simple, fast, and extensible — Lugo lets you plug custom logic into your workflows using Lua’s flexibility and Go’s performance, without giving plugins access to your files or network unless you allow it.
 
 ## Build
 
 ```sh
 go build -o lugo .
+./lugo --version
 ```
+
+Release builds can inject a version:
+
+```sh
+go build -ldflags "-X github.com/The-EpaG/Lugo/cmd.appVersion=1.2.3" -o lugo .
+```
+
+## Development container
+
+Build, test and manual checks can run inside an ephemeral Docker container that mounts only this repository at `/src` (host home and plugin directories are not mounted):
+
+```sh
+./scripts/dev.sh test    # go test ./...
+./scripts/dev.sh vet     # go vet ./...
+./scripts/dev.sh build   # go build
+./scripts/dev.sh shell   # interactive shell
+./scripts/dev.sh image   # rebuild the image
+```
+
+The image is defined in `Containerfile` (Go 1.25, git, bubblewrap).
 
 ## Plugin directory
 
@@ -16,17 +37,33 @@ Plugins are installed in:
 2. `$XDG_DATA_HOME/lugo/plugins` if `XDG_DATA_HOME` is set;
 3. `~/.local/share/lugo/plugins` otherwise.
 
+Each plugin also has a private writable data directory (`~/.local/share/lugo/data/<plugin>` or `$XDG_DATA_HOME/lugo/data/<plugin>`), mounted as `/data` inside the sandbox.
+
+Permission approvals are stored in `~/.config/lugo/approvals.json` (or `$XDG_CONFIG_HOME/lugo/approvals.json`).
+
 ## Commands
 
 | Command | Description |
 | --- | --- |
-| `lugo install <url> [ref]` | Install a plugin from a Git repository (branch or tag as `ref`) |
-| `lugo list` | List installed plugins |
-| `lugo update [plugins...]` | Check if newer plugin versions are available |
-| `lugo upgrade [plugins...]` | Upgrade installed plugins that have a newer version |
-| `lugo remove <name>` | Remove an installed plugin |
-| `lugo [--debug] <command> [args...]` | Run the installed plugin that provides `<command>` |
-| `go test ./...` | Run the test suite |
+| `lugo install <url> [--version <tag>] [--pre] [--yes]` | Install a plugin from a Git repository at a semver tag |
+| `lugo install --local <path> [--yes]` | Development install: symlink a local plugin directory |
+| `lugo new <name> [dir] [--template <url>]` | Create a new plugin from the Lugo-BasePlugin template |
+| `lugo list` | List installed plugins (with description and `[local: /path]` marker) |
+| `lugo update [--pre] [plugins...]` | Check for newer semver tags on the remote |
+| `lugo upgrade [--pre] [--yes] [plugins...]` | Upgrade installed plugins to the latest tag (with backup/rollback) |
+| `lugo remove <name> [--yes] [--keep-data]` | Remove plugin/symlink, data directory and permission approvals |
+| `lugo [flags] <command> [args...]` | Run the installed plugin providing `<command>` inside the sandbox |
+| `lugo --version` | Print version/build info |
+
+### Tags and versions
+
+`lugo install` works with semver tags (`v1.2.3` or `1.2.3`). By default the latest stable tag is installed; `--pre` includes prerelease tags and `--version <tag>` selects a specific one. Repositories without tags are rejected. The `version` field in `manifest.json` must match the tag version, otherwise installation fails.
+
+`update` and `upgrade` compare the installed version with the latest remote semver tag and check out the target tag. Local development installs are skipped (or rejected if requested explicitly).
+
+### Local development install
+
+`lugo install --local <path>` creates a symlink in the plugin directory pointing to your local plugin sources, so edits apply immediately. Lugo prints a warning that this is for development only. `lugo remove` on a local install removes only the symlink, never the sources.
 
 Git authentication: SSH URLs (`ssh://...` or `git@host:path`) use your SSH agent/keys; HTTP(S) repositories are accessed anonymously.
 
@@ -38,13 +75,53 @@ Every plugin repository must contain a `manifest.json` at its root:
 {
     "name": "Lugo-BasePlugin",
     "version": "0.0.2",
-    "command": "lbp"
+    "command": "lbp",
+    "description": "Example plugin that simulates a backup",
+    "permissions": {
+        "folders": [
+            { "path": "/etc/alsa", "mode": "read" },
+            { "path": "~/.config/pulse", "mode": "read-write" }
+        ],
+        "commands": ["ffmpeg", "pactl"],
+        "network": false
+    }
 }
 ```
 
 - `name` (required): plugin name, also used as installation directory. Must not be empty or contain `/`, `\`, `.` or `..`.
-- `version` (required): plugin version, used by `update` and `upgrade`.
+- `version` (required): semver version; must match the installed Git tag.
 - `command` (optional): command that runs the plugin; defaults to `name`.
+- `description` (optional): shown by `lugo list`.
+- `permissions` (optional):
+  - `folders`: host folders always visible to the plugin, with `mode` `read` or `read-write`. Paths must be absolute or start with `~` or `$HOME`.
+  - `commands`: commands the plugin may execute without asking at runtime.
+  - `network`: whether the plugin gets network access.
+
+## Permissions and sandbox
+
+When installing a plugin, Lugo shows the requested permissions (with resolved paths) and asks for approval; `--yes` approves without asking (useful for scripts/tests). Without a terminal and without `--yes`, confirmation fails with an error. If an upgrade changes the permissions, `lugo upgrade` shows a diff and asks again before touching the filesystem. For local installs, if the manifest permissions change, the next run asks again.
+
+Plugins run inside [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`):
+
+- read-only: `/usr`, `/bin`, `/lib`, `/lib64`, `/sbin`, `/etc/ld.so.cache` (when present), the plugin source directory and manifest folders with `mode: read`;
+- read-write: `/data` (the plugin data directory), manifest folders with `mode: read-write`, and folders granted at launch;
+- private tmpfs `/tmp`, minimal `/dev` and `/proc`;
+- all namespaces unshared (`--unshare-all --die-with-parent --new-session`); network is available only if the approved manifest grants it or `--net` is passed;
+- environment cleared and set to `PATH`, `HOME=/data`, `LUGO_DATA=/data`, `TMPDIR=/tmp`.
+
+If `bwrap` is not installed, Lugo refuses to run the plugin (fail-closed). `--no-sandbox` explicitly skips bubblewrap (not recommended).
+
+### Global flags (before the plugin command)
+
+| Flag | Description |
+| --- | --- |
+| `--read DIR` | Grant read-only access to a host folder (repeatable, mounted at the same absolute path) |
+| `--write DIR` | Grant read-write access to a host folder (repeatable, overrides `--read` on the same folder) |
+| `--net` | Grant full network access to the plugin process |
+| `--no-sandbox` | Run without bubblewrap (not recommended) |
+| `--debug` | Show `LugoLog(DEBUG, ...)` messages |
+
+Without `--read`/`--write`, a plugin can only see its own source directory (read-only), `/data` (read-write) and the approved manifest folders.
 
 ## Writing a plugin
 
@@ -54,6 +131,10 @@ A plugin is a Git repository with `manifest.json` and `main.lua`. `main.lua` mus
 function Create(args)
     LugoLog(LogLevels.INFO, "Hello from " .. (args[1] or "nowhere"))
     LugoLog(LogLevels.DEBUG, "Debug details")
+
+    local code, out, err = LugoExec("echo", { "hello" })
+    LugoLog(LogLevels.INFO, "echo exited with " .. code .. ": " .. out)
+
     return 0
 end
 ```
@@ -62,14 +143,19 @@ end
 - Return value: a number used as the process exit code (`0` = success); `nil` is treated as `0`.
 - `LugoLog(level, message)`: `LogLevels.DEBUG` is printed only with `--debug`; `INFO` and `DEBUG` go to stdout, `ERROR` to stderr.
 - `LogLevels`: `DEBUG`, `INFO`, `ERROR`.
+- `LugoExec(command, argsTable)` returns `exitCode, stdout, stderr` and executes the command inside the sandbox. Commands declared in the approved manifest run without asking; any other command triggers a runtime prompt `[y]es/[n]o/[a]lways` from the parent Lugo process. "Always" is remembered in `approvals.json`; "yes" applies to that single invocation. Command names are restricted to letters, digits and `. _ + -`.
+- Lua standard libraries `os.execute` and `io.popen` are removed and the `debug` library is not loaded. Other `io`/`os` file access is confined by the sandbox mounts.
 
 See [Lugo-BasePlugin](../Lugo-BasePlugin) for a ready-to-use template.
 
 ## Architecture
 
-- `cmd/`: Cobra commands and dynamic dispatch of plugin commands.
-- `internal/plugin`: install, remove, list plugins and resolve the plugin directory.
-- `internal/gitops`: clone/pull, update checks and upgrades via `go-git`.
-- `internal/manifest`: parsing and validation of `manifest.json`.
-- `internal/runtime`: Lua runtime (gopher-lua) and host API.
+- `cmd/`: Cobra commands, dynamic plugin dispatch, prompts, permissions flows, sandbox execution.
+- `internal/plugin`: install, local install, remove, list plugins and XDG paths.
+- `internal/gitops`: clone at tag, tag listing, checkout, update checks, backup/rollback upgrades.
+- `internal/manifest`: parsing and validation of `manifest.json` and permissions, canonical fingerprints and diffs.
+- `internal/approvals`: persistent per-plugin permission approvals and always-allowed commands.
+- `internal/sandbox`: bubblewrap argument generation.
+- `internal/runtime`: Lua runtime (gopher-lua) with restricted libraries and `LugoLog`/`LugoExec`.
+- `internal/version`: semver tag parsing and selection.
 - `internal/ui`: console output.
