@@ -430,3 +430,27 @@ func TestUpgradeRollbackOnManifestMismatch(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallAnnotatedStableTag(t *testing.T) {
+	setupXDG(t)
+	pluginDir := t.TempDir()
+	t.Setenv(plugin.PluginDirEnv, pluginDir)
+
+	src := t.TempDir()
+	writePluginFiles(t, src, "1.0.0", pluginMain("1.0.0"))
+	initRepo(t, src)
+	runGit(t, src, "tag", "-a", "v1.0.0", "-m", "Release v1.0.0")
+	runGit(t, src, "tag", "-a", "stable", "-m", "Latest stable release")
+
+	if _, err := plugin.Install(src, "stable", nil); err != nil {
+		t.Fatalf("Install from annotated stable tag failed: %v", err)
+	}
+
+	installed, err := plugin.ListPlugins()
+	if err != nil {
+		t.Fatalf("ListPlugins failed: %v", err)
+	}
+	if len(installed) != 1 || installed[0].Version != "1.0.0" {
+		t.Fatalf("expected version 1.0.0 from stable tag, got %+v", installed)
+	}
+}

@@ -61,7 +61,7 @@ Permission approvals are stored in `~/.config/lugo/approvals.json` (or `$XDG_CON
 
 ### Tags and versions
 
-`lugo install` works with semver tags (`v1.2.3` or `1.2.3`). By default the latest stable tag is installed; `--pre` includes prerelease tags and `--version <tag>` selects a specific one (`--version stable` is an alias for the latest stable tag; `stable` is also a moving tag maintained by CI). Repositories without tags are rejected. The `version` field in `manifest.json` must match the tag version, otherwise installation fails.
+`lugo install` works with semver tags (`v1.2.3` or `1.2.3`). By default Lugo installs the moving `stable` tag when present (falling back to the latest stable semver tag), `--pre` includes prerelease tags and `--version <tag>` selects a specific one (`--version stable` prefers the `stable` tag). Repositories without tags are rejected. The `version` field in `manifest.json` must match the tag version, otherwise installation fails.
 
 `update` and `upgrade` compare the installed version with the latest remote semver tag and check out the target tag. Local development installs are skipped (or rejected if requested explicitly).
 

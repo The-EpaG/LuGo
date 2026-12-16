@@ -23,8 +23,9 @@ var installCmd = &cobra.Command{
 	Use:   "install <url>",
 	Short: "Install a plugin from a git repository or a local directory",
 	Long: `Install a plugin from a git repository using a semver tag.
-By default the latest stable tag is installed; use --version <tag> to pick a
-specific version or --pre to include prerelease tags.
+By default the moving "stable" tag is installed when present (falling back to
+the latest stable semver tag); use --version <tag> to pick a specific version
+or --pre to include prerelease tags.
 The plugin's requested permissions are shown and must be approved before installation completes.
 With --local, install a local plugin directory for development by creating a symlink in the plugin directory.`,
 	Args: cobra.ExactArgs(1),
@@ -63,8 +64,22 @@ With --local, install a local plugin directory for development by creating a sym
 	},
 }
 
+func hasTag(tags []string, name string) bool {
+	for _, tag := range tags {
+		if tag == name {
+			return true
+		}
+	}
+	return false
+}
+
 func selectInstallTag(tags []string, requested string, includePrerelease bool) (string, error) {
+	hasStableTag := hasTag(tags, "stable")
+
 	if requested == "" {
+		if !includePrerelease && hasStableTag {
+			return "stable", nil
+		}
 		latest, ok := version.LatestTag(tags, includePrerelease)
 		if !ok {
 			if !includePrerelease {
@@ -76,6 +91,9 @@ func selectInstallTag(tags []string, requested string, includePrerelease bool) (
 	}
 
 	if requested == "stable" {
+		if hasStableTag {
+			return "stable", nil
+		}
 		latest, ok := version.LatestTag(tags, false)
 		if !ok {
 			return "", fmt.Errorf("no stable tag found in repository")
