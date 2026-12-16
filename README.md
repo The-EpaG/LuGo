@@ -17,7 +17,7 @@ go build -ldflags "-X github.com/The-EpaG/Lugo/cmd.appVersion=1.2.3" -o lugo .
 
 ## CI
 
-GitHub Actions runs `go vet`, `go test` and `go build` on push to `main` and on pull requests to `main`. On push to `main`, after the tests pass, the `tag` job reads `cmd/version.txt`, creates the tag `v<version>` and pushes it; if that tag already exists the job fails (bump `cmd/version.txt` before releasing).
+GitHub Actions runs `go vet`, `go test` and `go build` on push to `main` and on pull requests to `main`. On push to `main`, after the tests pass, the `tag` job reads `cmd/version.txt`, creates and pushes the tag `v<version>`; only if that push succeeds it also force-updates the moving `stable` tag to the same commit. If `v<version>` already exists the job fails and `stable` is not touched (bump `cmd/version.txt` before releasing).
 
 ## Development container
 
@@ -61,7 +61,7 @@ Permission approvals are stored in `~/.config/lugo/approvals.json` (or `$XDG_CON
 
 ### Tags and versions
 
-`lugo install` works with semver tags (`v1.2.3` or `1.2.3`). By default the latest stable tag is installed; `--pre` includes prerelease tags and `--version <tag>` selects a specific one. Repositories without tags are rejected. The `version` field in `manifest.json` must match the tag version, otherwise installation fails.
+`lugo install` works with semver tags (`v1.2.3` or `1.2.3`). By default the latest stable tag is installed; `--pre` includes prerelease tags and `--version <tag>` selects a specific one (`--version stable` is an alias for the latest stable tag; `stable` is also a moving tag maintained by CI). Repositories without tags are rejected. The `version` field in `manifest.json` must match the tag version, otherwise installation fails.
 
 `update` and `upgrade` compare the installed version with the latest remote semver tag and check out the target tag. Local development installs are skipped (or rejected if requested explicitly).
 
