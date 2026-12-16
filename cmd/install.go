@@ -52,22 +52,9 @@ With --local, install a local plugin directory for development by creating a sym
 			return fmt.Errorf("repository %q has no tags", repoURL)
 		}
 
-		var tag string
-		if installVersion != "" {
-			found, ok := version.ResolveTag(tags, installVersion)
-			if !ok {
-				return fmt.Errorf("tag %q not found in repository (available tags: %s)", installVersion, strings.Join(tags, ", "))
-			}
-			tag = found
-		} else {
-			latest, ok := version.LatestTag(tags, installPre)
-			if !ok {
-				if !installPre {
-					return fmt.Errorf("no stable tag found in repository (use --pre to include prereleases or --version <tag>)")
-				}
-				return fmt.Errorf("no valid semver tags found in repository")
-			}
-			tag = latest
+		tag, err := selectInstallTag(tags, installVersion, installPre)
+		if err != nil {
+			return err
 		}
 
 		ui.Infof("Using tag %s\n", tag)
@@ -76,10 +63,37 @@ With --local, install a local plugin directory for development by creating a sym
 	},
 }
 
+func selectInstallTag(tags []string, requested string, includePrerelease bool) (string, error) {
+	if requested == "" {
+		latest, ok := version.LatestTag(tags, includePrerelease)
+		if !ok {
+			if !includePrerelease {
+				return "", fmt.Errorf("no stable tag found in repository (use --pre to include prereleases or --version <tag>)")
+			}
+			return "", fmt.Errorf("no valid semver tags found in repository")
+		}
+		return latest, nil
+	}
+
+	if requested == "stable" {
+		latest, ok := version.LatestTag(tags, false)
+		if !ok {
+			return "", fmt.Errorf("no stable tag found in repository")
+		}
+		return latest, nil
+	}
+
+	found, ok := version.ResolveTag(tags, requested)
+	if !ok {
+		return "", fmt.Errorf("tag %q not found in repository (available tags: %s)", requested, strings.Join(tags, ", "))
+	}
+	return found, nil
+}
+
 func init() {
 	installCmd.Flags().BoolVar(&installLocal, "local", false, "Install a local plugin directory for development (creates a symlink)")
 	installCmd.Flags().BoolVar(&installYes, "yes", false, "Approve requested permissions without asking")
-	installCmd.Flags().StringVar(&installVersion, "version", "", "Install a specific tag/version (e.g. 1.2.3 or v1.2.3)")
+	installCmd.Flags().StringVar(&installVersion, "version", "", "Install a specific tag/version (e.g. 1.2.3, v1.2.3, or stable)")
 	installCmd.Flags().BoolVar(&installPre, "pre", false, "Include prerelease tags when choosing the latest version")
 	rootCmd.AddCommand(installCmd)
 }
