@@ -1,6 +1,14 @@
 # Lugo
 
+[![CI](https://github.com/The-EpaG/Lugo/actions/workflows/ci.yml/badge.svg)](https://github.com/The-EpaG/Lugo/actions/workflows/ci.yml)
+[![Go version](https://img.shields.io/github/go-mod/go-version/The-EpaG/Lugo)](https://github.com/The-EpaG/Lugo/blob/main/go.mod)
+[![Version](https://img.shields.io/github/v/tag/The-EpaG/Lugo?sort=semver)](https://github.com/The-EpaG/Lugo/tags)
+[![License](https://img.shields.io/github/license/The-EpaG/Lugo)](https://github.com/The-EpaG/Lugo/blob/main/LICENSE)
+[![Wiki](https://img.shields.io/badge/docs-wiki-blue)](https://github.com/The-EpaG/Lugo/wiki)
+
 Lugo is a lightweight CLI tool written in Go that installs and runs plugins written in Lua inside a bubblewrap sandbox. Simple, fast, and extensible — Lugo lets you plug custom logic into your workflows using Lua’s flexibility and Go’s performance, without giving plugins access to your files or network unless you allow it.
+
+Full documentation is available in the [Lugo wiki](https://github.com/The-EpaG/Lugo/wiki).
 
 ## Build
 
