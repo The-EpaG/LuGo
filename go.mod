@@ -1,4 +1,4 @@
-module github.com/The-EpaG/Lugo
+module github.com/The-EpaG/LuGo
 
 go 1.25.2
 

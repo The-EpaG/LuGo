@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/The-EpaG/Lugo/internal/approvals"
-	"github.com/The-EpaG/Lugo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/approvals"
+	"github.com/The-EpaG/LuGo/internal/manifest"
 )
 
 func setupCmdTest(t *testing.T) {

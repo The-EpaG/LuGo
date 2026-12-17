@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/The-EpaG/Lugo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/manifest"
 	lua "github.com/yuin/gopher-lua"
 )
 

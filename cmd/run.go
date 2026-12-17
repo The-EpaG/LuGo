@@ -12,12 +12,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/The-EpaG/Lugo/internal/approvals"
-	"github.com/The-EpaG/Lugo/internal/manifest"
-	"github.com/The-EpaG/Lugo/internal/plugin"
-	luaruntime "github.com/The-EpaG/Lugo/internal/runtime"
-	"github.com/The-EpaG/Lugo/internal/sandbox"
-	"github.com/The-EpaG/Lugo/internal/ui"
+	"github.com/The-EpaG/LuGo/internal/approvals"
+	"github.com/The-EpaG/LuGo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/plugin"
+	luaruntime "github.com/The-EpaG/LuGo/internal/runtime"
+	"github.com/The-EpaG/LuGo/internal/sandbox"
+	"github.com/The-EpaG/LuGo/internal/ui"
 )
 
 var (

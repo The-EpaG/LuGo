@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/The-EpaG/Lugo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/manifest"
 )
 
 const PluginDirEnv = "LUGO_PLUGIN_DIR"

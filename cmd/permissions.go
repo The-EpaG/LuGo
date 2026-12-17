@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/The-EpaG/Lugo/internal/approvals"
-	"github.com/The-EpaG/Lugo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/approvals"
+	"github.com/The-EpaG/LuGo/internal/manifest"
 )
 
 func hasPermissions(perms *manifest.Permissions) bool {

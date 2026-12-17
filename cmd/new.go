@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/The-EpaG/Lugo/internal/gitops"
-	"github.com/The-EpaG/Lugo/internal/manifest"
-	"github.com/The-EpaG/Lugo/internal/ui"
+	"github.com/The-EpaG/LuGo/internal/gitops"
+	"github.com/The-EpaG/LuGo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/ui"
 	"github.com/spf13/cobra"
 )
 
@@ -99,7 +99,7 @@ func createPlugin(name, dir, templateURL string) (string, error) {
 	commandName := name
 	pluginManifest.Name = name
 	pluginManifest.CommandName = &commandName
-	pluginManifest.Description = "A Lugo plugin"
+	pluginManifest.Description = "A LuGo plugin"
 	pluginManifest.Author = gitConfigUserName()
 	pluginManifest.Permissions = nil
 	if err := manifest.Write(clonedPath, pluginManifest); err != nil {
