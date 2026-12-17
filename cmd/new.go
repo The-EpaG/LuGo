@@ -13,14 +13,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const defaultTemplateURL = "https://github.com/The-EpaG/Lugo-BasePlugin.git"
+const defaultTemplateURL = "https://github.com/The-EpaG/LuGo-BasePlugin.git"
 
 var newTemplateURL string
 
 var newCmd = &cobra.Command{
 	Use:   "new <name> [dir]",
-	Short: "Create a new plugin from the Lugo-BasePlugin template",
-	Long:  `Create a new plugin directory from the Lugo-BasePlugin template and initialize a Git repository.`,
+	Short: "Create a new plugin from the LuGo-BasePlugin template",
+	Long:  `Create a new plugin directory from the LuGo-BasePlugin template and initialize a Git repository.`,
 	Args:  cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]

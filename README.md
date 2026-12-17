@@ -59,7 +59,7 @@ Permission approvals are stored in `~/.config/lugo/approvals.json` (or `$XDG_CON
 | --- | --- |
 | `lugo install <url> [--version <tag>] [--pre] [--yes]` | Install a plugin from a Git repository at a semver tag |
 | `lugo install --local <path> [--yes]` | Development install: symlink a local plugin directory |
-| `lugo new <name> [dir] [--template <url>]` | Create a new plugin from the Lugo-BasePlugin template (demo permissions are not copied) |
+| `lugo new <name> [dir] [--template <url>]` | Create a new plugin from the LuGo-BasePlugin template (demo permissions are not copied) |
 | `lugo list` | List installed plugins (with description and `[local: /path]` marker) |
 | `lugo update [--pre] [plugins...]` | Check for newer semver tags on the remote |
 | `lugo upgrade [--pre] [--yes] [plugins...]` | Upgrade installed plugins to the latest tag (with backup/rollback) |
@@ -85,7 +85,7 @@ Every plugin repository must contain a `manifest.json` at its root:
 
 ```json
 {
-    "name": "Lugo-BasePlugin",
+    "name": "LuGo-BasePlugin",
     "version": "1.0.0",
     "command": "lbp",
     "description": "Example plugin that simulates a backup",
@@ -170,7 +170,7 @@ When running `lugo <command> ...`, LuGo uses the first argument as the subcomman
 - `LugoExec(command, argsTable)` returns `exitCode, stdout, stderr` and executes the command inside the sandbox. Commands declared in the approved manifest run without asking; any other command triggers a runtime prompt `[y]es/[n]o/[a]lways` from the parent LuGo process. "Always" is remembered in `approvals.json`; "yes" applies to that single invocation. Command names are restricted to letters, digits and `. _ + -`.
 - Lua standard libraries `os.execute` and `io.popen` are removed and the `debug` library is not loaded. Other `io`/`os` file access is confined by the sandbox mounts.
 
-See [Lugo-BasePlugin](../Lugo-BasePlugin) for a ready-to-use template.
+See [LuGo-BasePlugin](../LuGo-BasePlugin) for a ready-to-use template.
 
 ## Architecture
 
