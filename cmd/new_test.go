@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/The-EpaG/Lugo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/manifest"
 )
 
 func setGitIdentity(t *testing.T) {

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/The-EpaG/Lugo/cmd"
+	"github.com/The-EpaG/LuGo/cmd"
 )
 
 func main() {

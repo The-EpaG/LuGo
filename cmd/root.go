@@ -7,8 +7,8 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/The-EpaG/Lugo/internal/sandbox"
-	"github.com/The-EpaG/Lugo/internal/ui"
+	"github.com/The-EpaG/LuGo/internal/sandbox"
+	"github.com/The-EpaG/LuGo/internal/ui"
 	"github.com/spf13/cobra"
 )
 
@@ -16,7 +16,7 @@ import (
 var embeddedVersion string
 
 // appVersion defaults to version.txt and can be overridden at build time with:
-// -ldflags "-X github.com/The-EpaG/Lugo/cmd.appVersion=1.2.3"
+// -ldflags "-X github.com/The-EpaG/LuGo/cmd.appVersion=1.2.3"
 var appVersion = strings.TrimSpace(embeddedVersion)
 
 func buildVersion() string {
@@ -43,8 +43,8 @@ type runOptions struct {
 
 var rootCmd = &cobra.Command{
 	Use:   "lugo",
-	Short: "Lugo is a plugin manager",
-	Long: `A fast and flexible plugin manager,
+	Short: "LuGo is a plugin manager",
+	Long: `LuGo (Lua-Go) is a fast and flexible plugin manager,
 built with Go.`,
 	SilenceUsage:  true,
 	SilenceErrors: true,

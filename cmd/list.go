@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/The-EpaG/Lugo/internal/plugin"
-	"github.com/The-EpaG/Lugo/internal/ui"
+	"github.com/The-EpaG/LuGo/internal/plugin"
+	"github.com/The-EpaG/LuGo/internal/ui"
 	"github.com/spf13/cobra"
 )
 

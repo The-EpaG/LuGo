@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/The-EpaG/Lugo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/manifest"
 )
 
 func setup(t *testing.T) {

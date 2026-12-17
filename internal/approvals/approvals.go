@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/The-EpaG/Lugo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/manifest"
 )
 
 const approvalsFileName = "approvals.json"
@@ -23,7 +23,7 @@ type Store struct {
 	Plugins map[string]Record `json:"plugins"`
 }
 
-// Dir returns the Lugo config directory (~/.config/lugo or $XDG_CONFIG_HOME/lugo).
+// Dir returns the LuGo config directory (~/.config/lugo or $XDG_CONFIG_HOME/lugo).
 func Dir() (string, error) {
 	if configHome := os.Getenv("XDG_CONFIG_HOME"); configHome != "" {
 		return filepath.Join(configHome, "lugo"), nil

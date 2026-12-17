@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/The-EpaG/Lugo/internal/manifest"
-	"github.com/The-EpaG/Lugo/internal/version"
+	"github.com/The-EpaG/LuGo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/version"
 	"github.com/go-git/go-git/v5"
 )
 

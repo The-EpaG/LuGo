@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/The-EpaG/Lugo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/manifest"
 )
 
 func bwrapUsable(t *testing.T) bool {
@@ -61,8 +61,8 @@ cat /proc/net/dev
 		filepath.Join(readDir, "x"),
 	)
 
-	fakeLugo := filepath.Join(t.TempDir(), "fake-lugo")
-	if err := os.WriteFile(fakeLugo, []byte(script), 0755); err != nil {
+	fakeLuGo := filepath.Join(t.TempDir(), "fake-lugo")
+	if err := os.WriteFile(fakeLuGo, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -70,7 +70,7 @@ cat /proc/net/dev
 		PluginPath: pluginDir,
 		DataDir:    dataDir,
 		Folders:    []manifest.FolderPermission{{Path: readDir, Mode: manifest.FolderModeRead}},
-	}, fakeLugo)
+	}, fakeLuGo)
 	if err != nil {
 		t.Fatal(err)
 	}

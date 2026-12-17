@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/The-EpaG/Lugo/internal/gitops"
-	"github.com/The-EpaG/Lugo/internal/manifest"
-	"github.com/The-EpaG/Lugo/internal/ui"
-	"github.com/The-EpaG/Lugo/internal/version"
+	"github.com/The-EpaG/LuGo/internal/gitops"
+	"github.com/The-EpaG/LuGo/internal/manifest"
+	"github.com/The-EpaG/LuGo/internal/ui"
+	"github.com/The-EpaG/LuGo/internal/version"
 )
 
 func GetPluginManifest(pluginName string) (*manifest.PluginManifest, error) {
